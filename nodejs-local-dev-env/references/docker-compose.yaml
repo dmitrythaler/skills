@@ -1,0 +1,133 @@
+# Lives in <project-root>/tools/docker-compose.yaml
+# Run from repo root: pnpm docker:up (see root package.json scripts).
+#
+# Profiles let you bring up subsets:
+#   docker compose --profile all up          # everything
+#   docker compose --profile api up          # api + its deps (db, redis, storage)
+#   docker compose --profile fe up           # just the frontends (expects api running)
+#   docker compose --profile infra up        # just db + redis + storage
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    profiles: [all, api, infra]
+    environment:
+      POSTGRES_DB: ${DB_NAME:-myapp}
+      POSTGRES_USER: ${DB_USER:-myapp}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-development}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-myapp}"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    profiles: [all, api, infra]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  storage:
+    image: minio/minio
+    restart: unless-stopped
+    profiles: [all, api, infra]
+    command: server /data --console-address ':9090'
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY_ID:-root}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_ACCESS_KEY:-rootroot}
+    ports:
+      - "${S3_PORT:-9000}:9000"
+      - "${S3_CONSOLE_PORT:-9090}:9090"
+    volumes:
+      - storage_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  api:
+    image: node:24-bookworm-slim
+    restart: unless-stopped
+    profiles: [all, api]
+    working_dir: /workspace/packages/api
+    command: sh -c "corepack enable && pnpm install --frozen-lockfile && pnpm dev"
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      PORT: ${API_PORT:-4000}
+      DEBUG_PORT: ${API_DEBUG_PORT:-9229}
+      DATABASE_URL: postgresql://${DB_USER:-myapp}:${DB_PASSWORD:-development}@db:5432/${DB_NAME:-myapp}
+      REDIS_URL: redis://redis:6379
+      S3_ENDPOINT: http://storage:9000
+      LOG: api:debug,db:info
+    ports:
+      - "${API_PORT:-4000}:4000"
+      - "${API_DEBUG_PORT:-9229}:9229"
+    volumes:
+      # Whole repo mounted so pnpm workspace symlinks resolve across packages.
+      - ../:/workspace
+      # Keep node_modules container-native (host may be a different arch/libc).
+      - api_node_modules:/workspace/packages/api/node_modules
+      - root_node_modules:/workspace/node_modules
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      storage: { condition: service_healthy }
+
+  storefront:
+    image: node:24-bookworm-slim
+    restart: unless-stopped
+    profiles: [all, fe]
+    working_dir: /workspace/packages/storefront
+    command: sh -c "corepack enable && pnpm install --frozen-lockfile && pnpm dev --host"
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      VITE_API_URL: http://localhost:${API_PORT:-4000}
+    ports:
+      - "${STOREFRONT_PORT:-3000}:5173"
+    volumes:
+      - ../:/workspace
+      - storefront_node_modules:/workspace/packages/storefront/node_modules
+      - root_node_modules:/workspace/node_modules
+    depends_on:
+      api: { condition: service_started }
+
+  admin:
+    image: node:24-bookworm-slim
+    restart: unless-stopped
+    profiles: [all, fe]
+    working_dir: /workspace/packages/admin
+    command: sh -c "corepack enable && pnpm install --frozen-lockfile && pnpm dev --host"
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      VITE_API_URL: http://localhost:${API_PORT:-4000}
+    ports:
+      - "${ADMIN_PORT:-3001}:5173"
+    volumes:
+      - ../:/workspace
+      - admin_node_modules:/workspace/packages/admin/node_modules
+      - root_node_modules:/workspace/node_modules
+    depends_on:
+      api: { condition: service_started }
+
+volumes:
+  db_data:
+  redis_data:
+  storage_data:
+  root_node_modules:
+  api_node_modules:
+  storefront_node_modules:
+  admin_node_modules:
