@@ -116,24 +116,24 @@ type Query {
 
 ```typescript
 // graphql/scalars/date.scalar.ts
-import { GraphQLScalarType, Kind } from "graphql";
+import { GraphQLScalarType, Kind } from 'graphql'
 
 export const DateScalar = new GraphQLScalarType({
-  name: "Date",
-  description: "ISO 8601 date string",
+  name: 'Date',
+  description: 'ISO 8601 date string',
   serialize(value: unknown): string {
-    if (value instanceof Date) return value.toISOString();
-    throw new Error("DateScalar: value is not a Date");
+    if (value instanceof Date) return value.toISOString()
+    throw new Error('DateScalar: value is not a Date')
   },
   parseValue(value: unknown): Date {
-    if (typeof value === "string") return new Date(value);
-    throw new Error("DateScalar: value is not a string");
+    if (typeof value === 'string') return new Date(value)
+    throw new Error('DateScalar: value is not a string')
   },
   parseLiteral(ast): Date {
-    if (ast.kind === Kind.STRING) return new Date(ast.value);
-    throw new Error("DateScalar: value is not a string");
+    if (ast.kind === Kind.STRING) return new Date(ast.value)
+    throw new Error('DateScalar: value is not a string')
   },
-});
+})
 ```
 
 ```graphql
@@ -150,13 +150,13 @@ Register the scalar in the resolver:
 
 ```typescript
 // graphql/index.ts — add to resolvers array
-import { DateScalar } from "./scalars/date.scalar.js";
+import { DateScalar } from './scalars/date.scalar.js'
 
 export const resolvers = [
   { Date: DateScalar },
   userResolver,
   // ...
-];
+]
 ```
 
 ## Nested Resolvers (Field Resolvers)
@@ -177,7 +177,7 @@ type Post {
 export const postResolver = {
   Query: {
     post: async (_: unknown, { id }: { id: number }, ctx: Context) => {
-      return ctx.services.postService.getPostById(id);
+      return ctx.services.postService.getPostById(id)
     },
   },
 
@@ -186,10 +186,10 @@ export const postResolver = {
     author: async (post: { userId: number }, _: unknown, ctx: Context) => {
       // WARNING: this causes N+1 queries when loading multiple posts.
       // Use DataLoader instead — see schema-resolvers.md § DataLoader.
-      return ctx.services.userService.getUserById(post.userId);
+      return ctx.services.userService.getUserById(post.userId)
     },
   },
-};
+}
 ```
 
 ## Query Depth Limiting
@@ -202,13 +202,13 @@ pnpm install graphql-depth-limit
 
 ```typescript
 // server.ts
-import depthLimit from "graphql-depth-limit";
+import depthLimit from 'graphql-depth-limit'
 
 const server = new ApolloServer({
   typeDefs,
   resolvers,
   validationRules: [depthLimit(7)],
-});
+})
 ```
 
 ## Query Complexity Analysis
@@ -221,7 +221,7 @@ pnpm install graphql-query-complexity
 
 ```typescript
 // server.ts
-import { createComplexityRule } from "graphql-query-complexity";
+import { createComplexityRule } from 'graphql-query-complexity'
 
 const server = new ApolloServer({
   typeDefs,
@@ -231,12 +231,12 @@ const server = new ApolloServer({
       maximumComplexity: 1000,
       onComplete: (complexity) => {
         if (complexity > 500) {
-          console.warn("High query complexity:", complexity);
+          console.warn('High query complexity:', complexity)
         }
       },
     }),
   ],
-});
+})
 ```
 
 ## Input Validation
@@ -244,20 +244,20 @@ const server = new ApolloServer({
 GraphQL validates types; business rules belong in the service layer. For additional shape validation at the resolver boundary, use zod:
 
 ```typescript
-import { z } from "zod";
-import { GraphQLError } from "graphql";
+import { z } from 'zod'
+import { GraphQLError } from 'graphql'
 
 const CreatePostSchema = z.object({
   title: z.string().min(3).max(200),
   content: z.string().min(10).max(10000),
   tags: z.array(z.string()).max(5),
-});
+})
 
 // in a mutation resolver
-const result = CreatePostSchema.safeParse(args.input);
+const result = CreatePostSchema.safeParse(args.input)
 if (!result.success) {
-  throw new GraphQLError("Invalid input", {
-    extensions: { code: "BAD_USER_INPUT", errors: result.error.errors },
-  });
+  throw new GraphQLError('Invalid input', {
+    extensions: { code: 'BAD_USER_INPUT', errors: result.error.errors },
+  })
 }
 ```

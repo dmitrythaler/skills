@@ -6,17 +6,17 @@ Shared context created by Apollo Server on each request. Services are instantiat
 
 ```typescript
 // types/context.ts
-import type { Request } from "express";
-import type { TokenPayload } from "../utils/auth-token.js";
-import type { UserService } from "../services/user.service.js";
+import type { Request } from 'express'
+import type { TokenPayload } from '../utils/auth-token.js'
+import type { UserService } from '../services/user.service.js'
 
 export interface Context {
-  req: Request;
-  user?: TokenPayload;
+  req: Request
+  user?: TokenPayload
   services: {
-    userService: UserService;
+    userService: UserService
     // add more services as needed
-  };
+  }
 }
 ```
 
@@ -26,29 +26,29 @@ Wire the context in the Apollo middleware (see nodejs-graphql-server for full se
 
 ```typescript
 // in server.ts — Apollo expressMiddleware context callback
-import { UserDAL } from "./dal/user.dal.js";
-import { UserService } from "./services/user.service.js";
-import { PostgresClient } from "./dal/db-client.js";
+import { UserDAL } from './dal/user.dal.js'
+import { UserService } from './services/user.service.js'
+import { PostgresClient } from './dal/db-client.js'
 
-const dbClient = await PostgresClient.getInstance();
-const sql = dbClient.getSQL();
+const dbClient = await PostgresClient.getInstance()
+const sql = dbClient.getSQL()
 
 // instantiate DALs and services once
-const userDAL = new UserDAL(sql);
-const userService = new UserService(userDAL);
+const userDAL = new UserDAL(sql)
+const userService = new UserService(userDAL)
 
 expressMiddleware(server, {
   context: async ({ req }): Promise<Context> => {
-    const user = req.user; // set by auth middleware, see nodejs-graphql-server
+    const user = req.user // set by auth middleware, see nodejs-graphql-server
     return {
       req,
       user,
       services: {
         userService,
       },
-    };
+    }
   },
-});
+})
 ```
 
 ## Schema Module — User Example
@@ -100,14 +100,14 @@ type Mutation {
 
 ```typescript
 // graphql/user/user.resolver.ts
-import type { Context } from "../../types/context.js";
-import { UnauthorizedError } from "../../utils/errors.js";
+import type { Context } from '../../types/context.js'
+import { UnauthorizedError } from '../../utils/errors.js'
 
 //  ---------------------------------
 export const userResolver = {
   Query: {
     user: async (_: unknown, { id }: { id: number }, ctx: Context) => {
-      return ctx.services.userService.getUserById(id);
+      return ctx.services.userService.getUserById(id)
     },
 
     users: async (
@@ -115,8 +115,8 @@ export const userResolver = {
       { limit, offset }: { limit?: number; offset?: number },
       ctx: Context,
     ) => {
-      if (!ctx.user) throw new UnauthorizedError();
-      return ctx.services.userService.getUsers(limit, offset);
+      if (!ctx.user) throw new UnauthorizedError()
+      return ctx.services.userService.getUsers(limit, offset)
     },
   },
 
@@ -127,16 +127,16 @@ export const userResolver = {
         input,
       }: {
         input: {
-          email: string;
-          username: string;
-          firstName?: string;
-          lastName?: string;
-          password: string;
-        };
+          email: string
+          username: string
+          firstName?: string
+          lastName?: string
+          password: string
+        }
       },
       ctx: Context,
     ) => {
-      return ctx.services.userService.createUser(input);
+      return ctx.services.userService.createUser(input)
     },
 
     updateUser: async (
@@ -145,22 +145,22 @@ export const userResolver = {
         id,
         input,
       }: {
-        id: number;
-        input: { email?: string; username?: string; firstName?: string; lastName?: string };
+        id: number
+        input: { email?: string; username?: string; firstName?: string; lastName?: string }
       },
       ctx: Context,
     ) => {
-      if (!ctx.user) throw new UnauthorizedError();
-      return ctx.services.userService.updateUser(id, input);
+      if (!ctx.user) throw new UnauthorizedError()
+      return ctx.services.userService.updateUser(id, input)
     },
 
     deleteUser: async (_: unknown, { id }: { id: number }, ctx: Context) => {
-      if (!ctx.user) throw new UnauthorizedError();
-      await ctx.services.userService.deleteUser(id);
-      return true;
+      if (!ctx.user) throw new UnauthorizedError()
+      await ctx.services.userService.deleteUser(id)
+      return true
     },
   },
-};
+}
 ```
 
 ## Merging Schemas
@@ -169,27 +169,27 @@ The index file collects all SDL files and resolvers into arrays for Apollo Serve
 
 ```typescript
 // graphql/index.ts
-import { readFileSync } from "node:fs";
-import { resolve, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { readFileSync } from 'node:fs'
+import { resolve, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-import { userResolver } from "./user/user.resolver.js";
+import { userResolver } from './user/user.resolver.js'
 // import { postResolver } from './post/post.resolver.js'
 
 //  ---------------------------------
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const readSchema = (path: string) => readFileSync(resolve(__dirname, path), "utf-8");
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const readSchema = (path: string) => readFileSync(resolve(__dirname, path), 'utf-8')
 
 //  ---------------------------------
 export const typeDefs = [
-  readSchema("./user/user.schema.graphql"),
+  readSchema('./user/user.schema.graphql'),
   // readSchema('./post/post.schema.graphql'),
-];
+]
 
 export const resolvers = [
   userResolver,
   // postResolver,
-];
+]
 ```
 
 ## DataLoader — N+1 Prevention
@@ -223,19 +223,19 @@ Create loaders per request (they cache within a single request, preventing dupli
 
 ```typescript
 // loaders/index.ts
-import DataLoader from "dataloader";
-import type { UserDAL } from "../dal/user.dal.js";
-import type { User } from "../types/entities.js";
+import DataLoader from 'dataloader'
+import type { UserDAL } from '../dal/user.dal.js'
+import type { User } from '../types/entities.js'
 
 export interface Loaders {
-  userById: DataLoader<number, User | null>;
+  userById: DataLoader<number, User | null>
   // add more loaders as needed
 }
 
 export function createLoaders(userDAL: UserDAL): Loaders {
   return {
     userById: new DataLoader<number, User | null>((ids) => userDAL.findByIds(ids)),
-  };
+  }
 }
 ```
 
@@ -243,19 +243,19 @@ export function createLoaders(userDAL: UserDAL): Loaders {
 
 ```typescript
 // in server.ts — extend the expressMiddleware context callback
-import { createLoaders } from "./loaders/index.js";
+import { createLoaders } from './loaders/index.js'
 
 expressMiddleware(server, {
   context: async ({ req }): Promise<Context> => {
-    const user = req.user;
+    const user = req.user
     return {
       req,
       user,
       services: { userService },
       loaders: createLoaders(userDAL), // fresh loaders per request
-    };
+    }
   },
-});
+})
 ```
 
 ### Use in Resolvers
@@ -299,11 +299,11 @@ Errors thrown in resolvers (or in services called by resolvers) are caught by Ap
 ```typescript
 // Apollo formats ApiError subclasses automatically.
 // For explicit control, use GraphQLError:
-import { GraphQLError } from "graphql";
+import { GraphQLError } from 'graphql'
 
-throw new GraphQLError("Not authorized", {
-  extensions: { code: "UNAUTHORIZED" },
-});
+throw new GraphQLError('Not authorized', {
+  extensions: { code: 'UNAUTHORIZED' },
+})
 
 // But in most cases, just throw the custom error from the service layer —
 // Apollo's formatError plugin can map ApiError.code to GraphQL error codes.

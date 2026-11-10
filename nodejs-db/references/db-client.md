@@ -25,36 +25,36 @@ Rules:
 
 ```typescript
 // packages/dal/src/db-client.ts
-import { fileURLToPath } from "node:url";
-import postgres, { type Options, type Sql } from "postgres";
-import { MigrationsDAL } from "./migrations.js";
+import { fileURLToPath } from 'node:url'
+import postgres, { type Options, type Sql } from 'postgres'
+import { MigrationsDAL } from './migrations.js'
 
 // The migration files of this package. DB_MIGRATIONS_DIR overrides it.
-export const MIGRATIONS_DIR = fileURLToPath(new URL("../migrations", import.meta.url));
+export const MIGRATIONS_DIR = fileURLToPath(new URL('../migrations', import.meta.url))
 
 // "apply": run pending migrations at start (dev, tests, compose).
 // "verify": only compare; a deploy step runs the migrations (production).
-type MigrateMode = "apply" | "verify";
-const MIGRATE_MODES: readonly MigrateMode[] = ["apply", "verify"];
+type MigrateMode = 'apply' | 'verify'
+const MIGRATE_MODES: readonly MigrateMode[] = ['apply', 'verify']
 
 const requireEnv = (name: string): string => {
-  const v = process.env[name];
+  const v = process.env[name]
   if (!v) {
-    throw new Error(`Required env var ${name} is missing`);
+    throw new Error(`Required env var ${name} is missing`)
   }
-  return v;
-};
+  return v
+}
 
 /**
  * Connection settings from the DB_* env vars, without pool settings. For a
  * client of its own, e.g. the worker's lock session.
  */
 export const connectionOptions = (): Options<{}> => ({
-  host: process.env.DB_HOST || "localhost",
+  host: process.env.DB_HOST || 'localhost',
   port: Number(process.env.DB_PORT) || 5432,
-  database: requireEnv("DB_NAME"),
-  username: requireEnv("DB_USER"),
-  password: requireEnv("DB_PASSWORD"),
+  database: requireEnv('DB_NAME'),
+  username: requireEnv('DB_USER'),
+  password: requireEnv('DB_PASSWORD'),
   connect_timeout: 10,
   prepare: true,
   transform: {
@@ -63,78 +63,78 @@ export const connectionOptions = (): Options<{}> => ({
       to: postgres.fromCamel, // JS → DB: camelCase → snake_case
     },
   },
-});
+})
 
 export class PostgresClient {
   // The promise, not the client: concurrent callers wait for the same
   // migrate step, and nobody gets a client before it is done.
-  private static instance: Promise<PostgresClient> | undefined;
-  private sql: Sql;
-  private m: MigrationsDAL;
-  private migrateMode: MigrateMode;
+  private static instance: Promise<PostgresClient> | undefined
+  private sql: Sql
+  private m: MigrationsDAL
+  private migrateMode: MigrateMode
 
   private constructor() {
     // Env reads stay inside the constructor so importing this module in tests
     // (which build their own `sql` via a test helper) doesn't crash.
-    const options = connectionOptions();
-    const DB_POOL_SIZE = Number(process.env.DB_POOL_SIZE) || 10;
-    const DB_MIGRATIONS_DIR = process.env.DB_MIGRATIONS_DIR || MIGRATIONS_DIR;
-    const DB_MIGRATE = process.env.DB_MIGRATE || "apply";
+    const options = connectionOptions()
+    const DB_POOL_SIZE = Number(process.env.DB_POOL_SIZE) || 10
+    const DB_MIGRATIONS_DIR = process.env.DB_MIGRATIONS_DIR || MIGRATIONS_DIR
+    const DB_MIGRATE = process.env.DB_MIGRATE || 'apply'
     if (!MIGRATE_MODES.includes(DB_MIGRATE as MigrateMode)) {
-      throw new Error(`DB_MIGRATE must be one of ${MIGRATE_MODES.join(", ")}, got "${DB_MIGRATE}"`);
+      throw new Error(`DB_MIGRATE must be one of ${MIGRATE_MODES.join(', ')}, got "${DB_MIGRATE}"`)
     }
-    this.migrateMode = DB_MIGRATE as MigrateMode;
+    this.migrateMode = DB_MIGRATE as MigrateMode
 
-    this.sql = postgres({ ...options, max: DB_POOL_SIZE, idle_timeout: 20 });
-    this.m = new MigrationsDAL(this.sql, DB_MIGRATIONS_DIR, options.database!);
+    this.sql = postgres({ ...options, max: DB_POOL_SIZE, idle_timeout: 20 })
+    this.m = new MigrationsDAL(this.sql, DB_MIGRATIONS_DIR, options.database!)
   }
 
   public static getInstance(): Promise<PostgresClient> {
     PostgresClient.instance ??= PostgresClient.create().catch((err) => {
       // A failed start is not cached: the next call tries again.
-      PostgresClient.instance = undefined;
-      throw err;
-    });
-    return PostgresClient.instance;
+      PostgresClient.instance = undefined
+      throw err
+    })
+    return PostgresClient.instance
   }
 
   private static async create(): Promise<PostgresClient> {
-    const client = new PostgresClient();
+    const client = new PostgresClient()
     try {
-      await client.migrate();
-      return client;
+      await client.migrate()
+      return client
     } catch (err) {
-      await client.close().catch(() => {}); // the original error matters
-      throw err;
+      await client.close().catch(() => {}) // the original error matters
+      throw err
     }
   }
 
   private async migrate(): Promise<void> {
-    if (this.migrateMode === "apply") {
-      await this.m.exec();
-      return;
+    if (this.migrateMode === 'apply') {
+      await this.m.exec()
+      return
     }
     // booting on a schema that doesn't match the code is worse than not booting.
-    const diff = await this.m.verify();
+    const diff = await this.m.verify()
     if (diff !== 0) {
-      throw new Error("Migrations discrepancy");
+      throw new Error('Migrations discrepancy')
     }
   }
 
   public getSQL(): Sql {
-    return this.sql;
+    return this.sql
   }
 
   public async close(): Promise<void> {
-    await this.sql.end();
+    await this.sql.end()
   }
 
   public async healthCheck(): Promise<boolean> {
     try {
-      await this.sql`SELECT 1`;
-      return true;
+      await this.sql`SELECT 1`
+      return true
     } catch {
-      return false;
+      return false
     }
   }
 }
@@ -144,8 +144,8 @@ export class PostgresClient {
 
 ```typescript
 // packages/worker/src/dal/db-client.ts — one connection that holds session locks
-import postgres, { type Sql } from "postgres";
-import { connectionOptions } from "@forqueta/dal";
+import postgres, { type Sql } from 'postgres'
+import { connectionOptions } from '@forqueta/dal'
 
 export function createLockSql(onClose: () => void): Sql {
   return postgres({
@@ -154,6 +154,6 @@ export function createLockSql(onClose: () => void): Sql {
     idle_timeout: 0, // the connection must never close on its own
     max_lifetime: 0,
     onclose: onClose, // the session and its locks are gone
-  });
+  })
 }
 ```

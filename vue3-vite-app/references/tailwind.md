@@ -14,11 +14,11 @@ pnpm --filter <package> add -D tailwindcss @tailwindcss/vite
 
 ```typescript
 // vite.config.ts
-import tailwindcss from "@tailwindcss/vite";
+import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
   plugins: [vue(), tailwindcss()],
-});
+})
 ```
 
 ## Single CSS entry
@@ -27,7 +27,7 @@ One file, imported once per entry point:
 
 ```css
 /* src/styles/main.css */
-@import "tailwindcss";
+@import 'tailwindcss';
 
 @theme {
   /* Brand tokens — keep this list tight. Add tokens only when a value
@@ -37,7 +37,7 @@ One file, imported once per entry point:
   --color-brand-500: #8b5a3c;
   --color-brand-700: #5e3a24;
 
-  --font-display: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Inter', ui-sans-serif, system-ui, sans-serif;
 }
 
 /* Global resets and component-free overrides only. No @apply chains. */
@@ -53,7 +53,7 @@ Import in each entry:
 
 ```typescript
 // src/entries/home.ts
-import "../styles/main.css";
+import '../styles/main.css'
 ```
 
 ## Conventions
@@ -70,9 +70,9 @@ import "../styles/main.css";
 ```vue
 <!-- components/ProductCard.vue -->
 <script setup lang="ts">
-import type { Product } from "@/types/product";
+import type { Product } from '@/types/product'
 
-defineProps<{ product: Product }>();
+defineProps<{ product: Product }>()
 </script>
 
 <template>

@@ -6,24 +6,24 @@ One composable per query, one per mutation. Composables are where decisions abou
 
 ```typescript
 // src/composables/useProduct.ts
-import { useQuery } from "@vue/apollo-composable";
-import { computed, type MaybeRef, unref } from "vue";
+import { useQuery } from '@vue/apollo-composable'
+import { computed, type MaybeRef, unref } from 'vue'
 
-import { ProductDocument } from "@/graphql-generated/graphql";
+import { ProductDocument } from '@/graphql-generated/graphql'
 
 export function useProduct(slug: MaybeRef<string>) {
   const query = useQuery(ProductDocument, () => ({ slug: unref(slug) }), {
     // Product detail rarely changes. Show cached version, no background refetch.
-    fetchPolicy: "cache-first",
+    fetchPolicy: 'cache-first',
     // Skip the request entirely if slug is empty (e.g. mounting before route param ready)
     enabled: computed(() => !!unref(slug)),
-  });
+  })
 
   return {
     product: computed(() => query.result.value?.product ?? null),
     loading: query.loading,
     error: query.error,
-  };
+  }
 }
 ```
 
@@ -32,10 +32,10 @@ Then in the page:
 ```vue
 <!-- pages/ProductPage.vue -->
 <script setup lang="ts">
-import { useProduct } from "@/composables/useProduct";
+import { useProduct } from '@/composables/useProduct'
 
-const slug = window.location.pathname.split("/").pop() ?? "";
-const { product, loading, error } = useProduct(slug);
+const slug = window.location.pathname.split('/').pop() ?? ''
+const { product, loading, error } = useProduct(slug)
 </script>
 
 <template>
@@ -50,25 +50,25 @@ const { product, loading, error } = useProduct(slug);
 
 ```typescript
 // src/composables/useLogin.ts
-import { useMutation } from "@vue/apollo-composable";
+import { useMutation } from '@vue/apollo-composable'
 
-import { LoginDocument, type LoginInput } from "@/graphql-generated/graphql";
-import { useAuthStore } from "@/stores/authStore";
+import { LoginDocument, type LoginInput } from '@/graphql-generated/graphql'
+import { useAuthStore } from '@/stores/authStore'
 
 export function useLogin() {
-  const auth = useAuthStore();
+  const auth = useAuthStore()
   const mutation = useMutation(LoginDocument, {
     // The server set the cookie; we just cache the user shape locally.
     update(_cache, { data }) {
-      if (data?.login) auth.setUser(data.login);
+      if (data?.login) auth.setUser(data.login)
     },
-  });
+  })
 
   return {
     login: (input: LoginInput) => mutation.mutate({ input }),
     loading: mutation.loading,
     error: mutation.error,
-  };
+  }
 }
 ```
 
@@ -77,18 +77,18 @@ Then in the page:
 ```vue
 <!-- pages/auth/LoginPage.vue -->
 <script setup lang="ts">
-import { ref } from "vue";
-import { useLogin } from "@/composables/useLogin";
+import { ref } from 'vue'
+import { useLogin } from '@/composables/useLogin'
 
-const email = ref("");
-const password = ref("");
-const { login, loading, error } = useLogin();
+const email = ref('')
+const password = ref('')
+const { login, loading, error } = useLogin()
 
 async function onSubmit() {
-  const result = await login({ email: email.value, password: password.value });
+  const result = await login({ email: email.value, password: password.value })
   if (result?.data?.login) {
-    const next = new URLSearchParams(window.location.search).get("next") ?? "/account";
-    window.location.assign(next);
+    const next = new URLSearchParams(window.location.search).get('next') ?? '/account'
+    window.location.assign(next)
   }
 }
 </script>
@@ -99,7 +99,7 @@ async function onSubmit() {
     <input v-model="password" type="password" required />
     <p v-if="error" class="text-red-600">{{ error.message }}</p>
     <button :disabled="loading" type="submit">
-      {{ loading ? "Logging in…" : "Log in" }}
+      {{ loading ? 'Logging in…' : 'Log in' }}
     </button>
   </form>
 </template>
@@ -131,17 +131,17 @@ For mutations that produce a new entity in a known list. Updates the cache direc
 // Adding a new product image — write into the product's images array.
 const mutation = useMutation(DeleteProductImageDocument, {
   update(cache, { data }, { variables }) {
-    if (!data?.deleteProductImage) return;
+    if (!data?.deleteProductImage) return
     cache.modify({
-      id: cache.identify({ __typename: "Product", id: variables.productId }),
+      id: cache.identify({ __typename: 'Product', id: variables.productId }),
       fields: {
         images(existing, { readField }) {
-          return existing.filter((ref: unknown) => readField("id", ref) !== variables.id);
+          return existing.filter((ref: unknown) => readField('id', ref) !== variables.id)
         },
       },
-    });
+    })
   },
-});
+})
 ```
 
 ### `refetchQueries` — simplest
@@ -154,18 +154,18 @@ const mutation = useMutation(CancelOrderDocument, {
     { query: MyOrdersDocument },
     { query: OrderDocument, variables: { id: orderId } },
   ],
-});
+})
 ```
 
 ### Manual invalidation — for cross-page effects
 
 ```typescript
-import { apolloClient } from "@/apollo/client";
+import { apolloClient } from '@/apollo/client'
 
 async function onLogout() {
-  await logoutMutation.mutate();
+  await logoutMutation.mutate()
   // Wipe everything — different user might be next.
-  await apolloClient.clearStore();
+  await apolloClient.clearStore()
 }
 ```
 

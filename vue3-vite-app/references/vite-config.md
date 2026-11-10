@@ -6,26 +6,26 @@ Each `.html` file at the package root is an entry point. Vite picks them up via 
 
 ```typescript
 // packages/storefront/vite.config.ts
-import { defineConfig } from "vite";
-import vue from "@vitejs/plugin-vue";
-import tailwindcss from "@tailwindcss/vite";
-import { resolve } from "node:path";
+import { defineConfig } from 'vite'
+import vue from '@vitejs/plugin-vue'
+import tailwindcss from '@tailwindcss/vite'
+import { resolve } from 'node:path'
 
 export default defineConfig({
   plugins: [vue(), tailwindcss()],
   resolve: {
-    alias: { "@": resolve(__dirname, "src") },
+    alias: { '@': resolve(__dirname, 'src') },
   },
   build: {
     rollupOptions: {
       input: {
-        main: resolve(__dirname, "index.html"),
-        catalog: resolve(__dirname, "catalog.html"),
-        product: resolve(__dirname, "product.html"),
-        cart: resolve(__dirname, "cart.html"),
-        checkout: resolve(__dirname, "checkout.html"),
-        account: resolve(__dirname, "account.html"),
-        auth: resolve(__dirname, "auth.html"),
+        main: resolve(__dirname, 'index.html'),
+        catalog: resolve(__dirname, 'catalog.html'),
+        product: resolve(__dirname, 'product.html'),
+        cart: resolve(__dirname, 'cart.html'),
+        checkout: resolve(__dirname, 'checkout.html'),
+        account: resolve(__dirname, 'account.html'),
+        auth: resolve(__dirname, 'auth.html'),
       },
     },
   },
@@ -34,44 +34,44 @@ export default defineConfig({
     // Apollo Client calls the API directly; dev proxy isn't strictly needed,
     // but useful if the API runs on a different port to avoid CORS during dev.
     proxy: {
-      "/graphql": {
-        target: process.env.VITE_API_URL ?? "http://localhost:4000",
+      '/graphql': {
+        target: process.env.VITE_API_URL ?? 'http://localhost:4000',
         changeOrigin: true,
       },
     },
   },
-});
+})
 ```
 
 ## SPA — single entry point
 
 ```typescript
 // packages/admin/vite.config.ts
-import { defineConfig } from "vite";
-import vue from "@vitejs/plugin-vue";
-import tailwindcss from "@tailwindcss/vite";
-import { resolve } from "node:path";
+import { defineConfig } from 'vite'
+import vue from '@vitejs/plugin-vue'
+import tailwindcss from '@tailwindcss/vite'
+import { resolve } from 'node:path'
 
 export default defineConfig({
   plugins: [vue(), tailwindcss()],
   resolve: {
-    alias: { "@": resolve(__dirname, "src") },
+    alias: { '@': resolve(__dirname, 'src') },
   },
   server: {
     port: Number(process.env.VITE_PORT) || 3001,
     proxy: {
-      "/graphql": {
-        target: process.env.VITE_API_URL ?? "http://localhost:4000",
+      '/graphql': {
+        target: process.env.VITE_API_URL ?? 'http://localhost:4000',
         changeOrigin: true,
       },
-      "/admin/products": {
+      '/admin/products': {
         // REST upload endpoint
-        target: process.env.VITE_API_URL ?? "http://localhost:4000",
+        target: process.env.VITE_API_URL ?? 'http://localhost:4000',
         changeOrigin: true,
       },
     },
   },
-});
+})
 ```
 
 ## HTML entry shape
@@ -102,23 +102,23 @@ Each entry mounts the app with a router scoped to that page's island.
 
 ```typescript
 // packages/storefront/src/entries/home.ts
-import { createApp } from "vue";
-import { createPinia } from "pinia";
-import piniaPersistedstate from "pinia-plugin-persistedstate";
+import { createApp } from 'vue'
+import { createPinia } from 'pinia'
+import piniaPersistedstate from 'pinia-plugin-persistedstate'
 
-import HomePage from "../pages/HomePage.vue";
-import { apolloClient } from "../apollo/client";
-import { DefaultApolloClient } from "@vue/apollo-composable";
-import "../styles/main.css";
+import HomePage from '../pages/HomePage.vue'
+import { apolloClient } from '../apollo/client'
+import { DefaultApolloClient } from '@vue/apollo-composable'
+import '../styles/main.css'
 
-const app = createApp(HomePage);
+const app = createApp(HomePage)
 
-const pinia = createPinia();
-pinia.use(piniaPersistedstate);
-app.use(pinia);
-app.provide(DefaultApolloClient, apolloClient);
+const pinia = createPinia()
+pinia.use(piniaPersistedstate)
+app.use(pinia)
+app.provide(DefaultApolloClient, apolloClient)
 
-app.mount("#app");
+app.mount('#app')
 ```
 
 Pages that have meaningful sub-routes (account `/account/*`, auth `/auth/*`) wrap their entry in a Vue Router instance instead. Pages that are flat (home, catalog) skip router entirely.
@@ -130,12 +130,12 @@ Vite exposes only `VITE_*`-prefixed env vars to client code. Use them for endpoi
 ```typescript
 // packages/storefront/src/config.ts
 export const config = {
-  apiUrl: import.meta.env.VITE_API_URL ?? "/graphql",
-  stripePublishableKey: import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY ?? "",
-} as const;
+  apiUrl: import.meta.env.VITE_API_URL ?? '/graphql',
+  stripePublishableKey: import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY ?? '',
+} as const
 
 if (import.meta.env.PROD && !config.stripePublishableKey) {
-  throw new Error("VITE_STRIPE_PUBLISHABLE_KEY is required in production");
+  throw new Error('VITE_STRIPE_PUBLISHABLE_KEY is required in production')
 }
 ```
 

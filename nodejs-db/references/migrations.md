@@ -54,24 +54,24 @@ throws on a mismatch (only on a DB / file system error) and creates nothing (a m
 
 ```typescript
 // packages/dal/src/migrations.ts
-import { extname, resolve, join } from "node:path";
-import { readdir } from "node:fs/promises";
-import crypto from "node:crypto";
-import { type Sql, type ReservedSql } from "postgres";
+import { extname, resolve, join } from 'node:path'
+import { readdir } from 'node:fs/promises'
+import crypto from 'node:crypto'
+import { type Sql, type ReservedSql } from 'postgres'
 
-import { logger } from "./logger.js";
+import { logger } from './logger.js'
 
 export type Migration = {
-  id: number;
-  fileName: string;
-  executedAt: Date;
-};
+  id: number
+  fileName: string
+  executedAt: Date
+}
 
 export class MigrationsDAL {
-  private static readonly tableName: string = "migrations";
-  private readonly lockId: number;
-  private readonly migDir: string;
-  private sql: Sql;
+  private static readonly tableName: string = 'migrations'
+  private readonly lockId: number
+  private readonly migDir: string
+  private sql: Sql
 
   /**
    * PostgreSQL advisory locks are session-scoped; acquire/release must happen
@@ -80,32 +80,32 @@ export class MigrationsDAL {
   private async acquireLock(sql: ReservedSql): Promise<boolean> {
     const [row] = await sql`
       SELECT pg_try_advisory_lock(${this.lockId}) as acquired
-    `;
-    logger.dal.debug(`Lock ${this.lockId} ${row!.acquired ? "" : "not "}acquired.`);
-    return row!.acquired;
+    `
+    logger.dal.debug(`Lock ${this.lockId} ${row!.acquired ? '' : 'not '}acquired.`)
+    return row!.acquired
   }
 
   private async releaseLock(sql: ReservedSql): Promise<boolean> {
     const [lock] = await sql`
       SELECT pg_advisory_unlock(${this.lockId}) as released
-    `;
+    `
     if (!lock!.released) {
-      logger.dal.warn(`WTF: Failed to release lock ${this.lockId}, it was not held!`);
+      logger.dal.warn(`WTF: Failed to release lock ${this.lockId}, it was not held!`)
     } else {
-      logger.dal.debug(`Lock ${this.lockId} released.`);
+      logger.dal.debug(`Lock ${this.lockId} released.`)
     }
-    return lock!.released;
+    return lock!.released
   }
 
   private async waitLock(sql: ReservedSql): Promise<void> {
     await sql`
       SELECT pg_advisory_lock(${this.lockId})
-    `;
+    `
     const [lock] = await sql`
       SELECT pg_advisory_unlock(${this.lockId}) as released
-    `;
+    `
     if (!lock!.released) {
-      logger.dal.warn(`WTF: Failed to release lock ${this.lockId}, it was not held!`);
+      logger.dal.warn(`WTF: Failed to release lock ${this.lockId}, it was not held!`)
     }
   }
 
@@ -117,22 +117,22 @@ export class MigrationsDAL {
           name TEXT,
           applied_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
         )
-      `;
-      logger.dal.info(`Migration table "${MigrationsDAL.tableName}" successfully initialized.`);
+      `
+      logger.dal.info(`Migration table "${MigrationsDAL.tableName}" successfully initialized.`)
     } catch (er) {
-      logger.dal.error(`Migrations table "${MigrationsDAL.tableName}" creation error:`, er);
-      throw er;
+      logger.dal.error(`Migrations table "${MigrationsDAL.tableName}" creation error:`, er)
+      throw er
     }
   }
 
   private async loadFilesList(): Promise<string[]> {
     try {
       return (await readdir(this.migDir))
-        .filter((name) => extname(name).toLowerCase() === ".js")
-        .sort();
+        .filter((name) => extname(name).toLowerCase() === '.js')
+        .sort()
     } catch (er) {
-      logger.dal.error(`Error reading "${resolve(this.migDir)}" directory!`);
-      throw er;
+      logger.dal.error(`Error reading "${resolve(this.migDir)}" directory!`)
+      throw er
     }
   }
 
@@ -144,31 +144,31 @@ export class MigrationsDAL {
   private async pendingAndUnknown(
     sql: Sql | ReservedSql,
   ): Promise<{ pending: string[]; unknown: string[] }> {
-    const files = await this.loadFilesList();
-    let applied: string[];
+    const files = await this.loadFilesList()
+    let applied: string[]
     try {
       const [table] = await sql<{ exists: boolean }[]>`
         SELECT to_regclass(${MigrationsDAL.tableName}) IS NOT NULL AS exists
-      `;
+      `
       applied = table!.exists
         ? (
             await sql<{ name: string }[]>`
               SELECT name FROM ${sql(MigrationsDAL.tableName)} ORDER BY id
             `
           ).map((r) => r.name)
-        : [];
+        : []
     } catch (er) {
       logger.dal.error(
         `Error retrieving executed migrations from "${MigrationsDAL.tableName}" table!`,
-      );
-      throw er;
+      )
+      throw er
     }
-    const appliedSet = new Set(applied);
-    const fileSet = new Set(files);
+    const appliedSet = new Set(applied)
+    const fileSet = new Set(files)
     return {
       pending: files.filter((f) => !appliedSet.has(f)),
       unknown: applied.filter((a) => !fileSet.has(a)),
-    };
+    }
   }
 
   /**
@@ -177,26 +177,26 @@ export class MigrationsDAL {
    * transaction is opened and closed by hand.
    */
   private async execOne(fileName: string, sql: ReservedSql): Promise<number> {
-    const { up } = await import(resolve(join(this.migDir, fileName)));
+    const { up } = await import(resolve(join(this.migDir, fileName)))
     if (!up) {
-      throw new Error(`Migration "${fileName}" does not export "up" function`);
+      throw new Error(`Migration "${fileName}" does not export "up" function`)
     }
-    await sql`BEGIN`;
+    await sql`BEGIN`
     try {
-      await up(sql, logger.dal);
+      await up(sql, logger.dal)
       await sql`
         INSERT INTO ${sql(MigrationsDAL.tableName)} (name)
           VALUES (${fileName})
-      `;
-      await sql`COMMIT`;
+      `
+      await sql`COMMIT`
     } catch (error) {
-      logger.dal.error(`Migration "${fileName}" failed:`, (<Error>error).toString());
+      logger.dal.error(`Migration "${fileName}" failed:`, (<Error>error).toString())
       // The connection can be gone already; the original error matters.
-      await sql`ROLLBACK`.catch(() => {});
-      throw error;
+      await sql`ROLLBACK`.catch(() => {})
+      throw error
     }
-    logger.dal.info(`Migration "${fileName}" applied.`);
-    return 1;
+    logger.dal.info(`Migration "${fileName}" applied.`)
+    return 1
   }
 
   /**
@@ -204,13 +204,13 @@ export class MigrationsDAL {
    * multiple instances of the app coordinate migration operations via advisory locks.
    */
   constructor(sql: Sql, migrationDir: string, database: string) {
-    this.sql = sql;
+    this.sql = sql
     const hash = crypto
-      .createHash("SHAKE128", { outputLength: 6 })
+      .createHash('SHAKE128', { outputLength: 6 })
       .update(database + MigrationsDAL.tableName)
-      .digest("hex");
-    this.lockId = parseInt(hash, 16);
-    this.migDir = migrationDir;
+      .digest('hex')
+    this.lockId = parseInt(hash, 16)
+    this.migDir = migrationDir
   }
 
   /**
@@ -218,42 +218,42 @@ export class MigrationsDAL {
    */
   async exec(): Promise<number> {
     // get 1 reserved connection from the pool
-    const reserved = await this.sql.reserve();
-    let count = 0;
+    const reserved = await this.sql.reserve()
+    let count = 0
     try {
-      const acquired = await this.acquireLock(reserved);
+      const acquired = await this.acquireLock(reserved)
       if (!acquired) {
-        logger.dal.info("Migration operations locked, waiting for unlock...");
-        await this.waitLock(reserved);
-        logger.dal.info("DB unlocked, migrations coherence checking...");
+        logger.dal.info('Migration operations locked, waiting for unlock...')
+        await this.waitLock(reserved)
+        logger.dal.info('DB unlocked, migrations coherence checking...')
         // check for unapplied or unknown migrations
-        const diff = await this.verify(reserved);
+        const diff = await this.verify(reserved)
         if (diff !== 0) {
-          throw new Error("Migrations discrepancy");
+          throw new Error('Migrations discrepancy')
         }
-        logger.dal.info("DB green");
-        return 0;
+        logger.dal.info('DB green')
+        return 0
       }
       try {
-        await this.createTable(reserved);
-        const { pending: filesToExecute, unknown } = await this.pendingAndUnknown(reserved);
+        await this.createTable(reserved)
+        const { pending: filesToExecute, unknown } = await this.pendingAndUnknown(reserved)
         if (unknown.length) {
           throw new Error(
-            `${unknown.length} files not found for the applied migration(s): ${unknown.join(", ")}`,
-          );
+            `${unknown.length} files not found for the applied migration(s): ${unknown.join(', ')}`,
+          )
         }
         for (const file of filesToExecute) {
-          count += await this.execOne(file, reserved);
+          count += await this.execOne(file, reserved)
         }
-        logger.dal.info(`${count} migrations totally applied.`);
+        logger.dal.info(`${count} migrations totally applied.`)
       } finally {
-        await this.releaseLock(reserved);
+        await this.releaseLock(reserved)
       }
     } finally {
       // release that reserved connection back to the pool
-      reserved.release();
+      reserved.release()
     }
-    return count;
+    return count
   }
 
   /**
@@ -266,26 +266,26 @@ export class MigrationsDAL {
    * When both occur, the files not applied win: that state is the dangerous one.
    */
   async verify(reserved?: ReservedSql): Promise<number> {
-    const { pending, unknown } = await this.pendingAndUnknown(reserved || this.sql);
+    const { pending, unknown } = await this.pendingAndUnknown(reserved || this.sql)
     // The caller gets counts only, so the names go to the log.
     if (pending.length) {
-      logger.dal.warn(`Migrations not applied: ${pending.join(", ")}`);
+      logger.dal.warn(`Migrations not applied: ${pending.join(', ')}`)
     }
     if (unknown.length) {
-      logger.dal.warn(`Applied migrations without a file: ${unknown.join(", ")}`);
+      logger.dal.warn(`Applied migrations without a file: ${unknown.join(', ')}`)
     }
-    return pending.length || -unknown.length || 0; // `|| 0`: no -0
+    return pending.length || -unknown.length || 0 // `|| 0`: no -0
   }
 
   /**
    * Retrieves the list of applied migrations (mainly for testing).
    */
   async getExecuted(): Promise<Migration[]> {
-    const sql = this.sql;
+    const sql = this.sql
     return sql`
       SELECT id, name, applied_at FROM ${sql(MigrationsDAL.tableName)}
       ORDER BY id ASC
-    ` as unknown as Promise<Migration[]>;
+    ` as unknown as Promise<Migration[]>
   }
 }
 ```
@@ -293,23 +293,23 @@ export class MigrationsDAL {
 ### small util to generate migration file template
 
 ```typescript
-import { argv } from "node:process";
-import { writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { argv } from 'node:process'
+import { writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
 //  ---------------------------------
-const migHint = argv[2];
+const migHint = argv[2]
 if (!migHint) {
-  console.error('Error: Migration hint should be provided, like "create root user"\n');
-  process.exit(1);
+  console.error('Error: Migration hint should be provided, like "create root user"\n')
+  process.exit(1)
 }
 
-const migDate = new Date().toISOString().slice(0, -5);
+const migDate = new Date().toISOString().slice(0, -5)
 const fileName = `${migDate}.${migHint
   .toLowerCase()
-  .replace(/[ _.@#^$%&*()]/g, "-")
-  .replace(/--+/g, "-")
-  .replace(/^-+|-+$/g, "")}.js`;
+  .replace(/[ _.@#^$%&*()]/g, '-')
+  .replace(/--+/g, '-')
+  .replace(/^-+|-+$/g, '')}.js`
 
 const baseContent = `
 export const up = async (sql, logger) => {
@@ -333,10 +333,10 @@ export const up = async (sql, logger) => {
   \`
   logger.info('Users table initialized')
 }
-`;
-const absDirname = fileURLToPath(new URL("../migrations/", import.meta.url));
-console.log(`Creating new empty migration at ${absDirname}${fileName}`);
+`
+const absDirname = fileURLToPath(new URL('../migrations/', import.meta.url))
+console.log(`Creating new empty migration at ${absDirname}${fileName}`)
 
-writeFileSync(`${absDirname}${fileName}`, baseContent);
-console.log("done\n");
+writeFileSync(`${absDirname}${fileName}`, baseContent)
+console.log('done\n')
 ```

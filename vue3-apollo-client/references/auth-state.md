@@ -14,27 +14,27 @@ The auth store handles (1)–(3) by caching `me()`'s result. No tokens, no expir
 
 ```typescript
 // in each entry .ts (MPA) or main.ts (SPA), after providing apolloClient
-import { apolloClient } from "./apollo/client";
-import { MeDocument } from "./graphql-generated/graphql";
-import { useAuthStore } from "./stores/authStore";
+import { apolloClient } from './apollo/client'
+import { MeDocument } from './graphql-generated/graphql'
+import { useAuthStore } from './stores/authStore'
 
 async function hydrateAuth() {
-  const auth = useAuthStore();
+  const auth = useAuthStore()
   try {
     const { data } = await apolloClient.query({
       query: MeDocument,
-      fetchPolicy: "network-only",
-      errorPolicy: "ignore", // anonymous responses must not throw
-    });
-    auth.setUser(data?.me ?? null);
+      fetchPolicy: 'network-only',
+      errorPolicy: 'ignore', // anonymous responses must not throw
+    })
+    auth.setUser(data?.me ?? null)
   } catch {
-    auth.clear();
+    auth.clear()
   }
 }
 
 // Fire-and-forget — the app mounts immediately, components can react to
 // `auth.loaded` once it flips true.
-hydrateAuth();
+hydrateAuth()
 ```
 
 This runs on every page load (MPA) or once on app boot (SPA). The query is cheap; the server hits its sessionMiddleware to validate the cookie and returns the current user or null.
@@ -62,11 +62,11 @@ The resolver returns `null` for anonymous users — it does **not** throw. Anony
 ```vue
 <!-- components/UserMenu.vue -->
 <script setup lang="ts">
-import { storeToRefs } from "pinia";
-import { useAuthStore } from "@/stores/authStore";
+import { storeToRefs } from 'pinia'
+import { useAuthStore } from '@/stores/authStore'
 
-const auth = useAuthStore();
-const { user, loaded } = storeToRefs(auth);
+const auth = useAuthStore()
+const { user, loaded } = storeToRefs(auth)
 </script>
 
 <template>
@@ -101,25 +101,25 @@ The server's `Set-Cookie` lands in the browser automatically because the respons
 
 ```typescript
 // composables/useLogout.ts
-import { useMutation } from "@vue/apollo-composable";
+import { useMutation } from '@vue/apollo-composable'
 
-import { LogoutDocument } from "@/graphql-generated/graphql";
-import { useAuthStore } from "@/stores/authStore";
-import { apolloClient } from "@/apollo/client";
+import { LogoutDocument } from '@/graphql-generated/graphql'
+import { useAuthStore } from '@/stores/authStore'
+import { apolloClient } from '@/apollo/client'
 
 export function useLogout() {
-  const auth = useAuthStore();
-  const mutation = useMutation(LogoutDocument);
+  const auth = useAuthStore()
+  const mutation = useMutation(LogoutDocument)
 
   async function logout() {
-    await mutation.mutate();
-    auth.clear();
+    await mutation.mutate()
+    auth.clear()
     // Drop every cached query — next user (if any) gets a clean slate.
-    await apolloClient.clearStore();
-    window.location.assign("/");
+    await apolloClient.clearStore()
+    window.location.assign('/')
   }
 
-  return { logout, loading: mutation.loading };
+  return { logout, loading: mutation.loading }
 }
 ```
 
@@ -137,15 +137,15 @@ In the MPA storefront, route guards aren't needed for normal pages — the serve
 
 ```typescript
 // pages/AccountShell.vue setup
-import { watchEffect } from "vue";
-import { useAuthStore } from "@/stores/authStore";
+import { watchEffect } from 'vue'
+import { useAuthStore } from '@/stores/authStore'
 
-const auth = useAuthStore();
+const auth = useAuthStore()
 watchEffect(() => {
   if (auth.loaded && !auth.user) {
-    window.location.assign(`/auth/login?next=${encodeURIComponent(window.location.pathname)}`);
+    window.location.assign(`/auth/login?next=${encodeURIComponent(window.location.pathname)}`)
   }
-});
+})
 ```
 
 ## What the frontend never does

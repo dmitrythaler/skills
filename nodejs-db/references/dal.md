@@ -6,43 +6,39 @@
 // types/user.ts
 
 export interface User {
-  id: number;
-  email: string;
-  username: string;
-  firstName?: string;
-  lastName?: string;
-  password: string;
-  isActive: boolean;
-  createdAt: Date;
-  updatedAt: Date;
-  lastLogin: Date;
+  id: number
+  email: string
+  username: string
+  firstName?: string
+  lastName?: string
+  password: string
+  isActive: boolean
+  createdAt: Date
+  updatedAt: Date
+  lastLogin: Date
 }
 
 export interface CreateUserInput {
-  email: string;
-  username: string;
-  firstName?: string;
-  lastName?: string;
-  password: string;
+  email: string
+  username: string
+  firstName?: string
+  lastName?: string
+  password: string
 }
 
 export interface UpdateUserInput {
-  email?: string;
-  username?: string;
-  firstName?: string;
-  lastName?: string;
-  isActive?: boolean;
+  email?: string
+  username?: string
+  firstName?: string
+  lastName?: string
+  isActive?: boolean
 }
 ```
 
 ```typescript
 // dal/user.dal.ts
 import type { Sql } from 'postgres'
-import type {
-  User,
-  CreateUserInput,
-  UpdateUserInput,
-} from '../types/user.ts'
+import type { User, CreateUserInput, UpdateUserInput } from '../types/user.ts'
 
 //  ---------------------------------
 export class UserDAL {
@@ -142,8 +138,7 @@ export class UserDAL {
    */
   async emailExists(email: string, excludeId?: number): Promise<boolean> {
     const query = excludeId
-      ? this
-          .sql`SELECT 1 FROM users WHERE email = ${email} AND id != ${excludeId}`
+      ? this.sql`SELECT 1 FROM users WHERE email = ${email} AND id != ${excludeId}`
       : this.sql`SELECT 1 FROM users WHERE email = ${email}`
 
     const result = await query
@@ -193,37 +188,37 @@ CREATE INDEX idx_users_created_at ON users(created_at);
 
 ```typescript
 // Example: Using the UserDAL
-import { PostgresClient, UserDAL } from "@forqueta/dal";
+import { PostgresClient, UserDAL } from '@forqueta/dal'
 
-const dbClient = await PostgresClient.getInstance();
-const sql = dbClient.getSQL();
-const userRepo = new UserDAL(sql);
+const dbClient = await PostgresClient.getInstance()
+const sql = dbClient.getSQL()
+const userRepo = new UserDAL(sql)
 
 // Create a user
 const newUser = await userRepo.create({
-  email: "john@example.com",
-  username: "johndoe",
-  firstName: "John",
-  lastName: "Doe",
-  password: "hashed_password_here",
-});
+  email: 'john@example.com',
+  username: 'johndoe',
+  firstName: 'John',
+  lastName: 'Doe',
+  password: 'hashed_password_here',
+})
 
 // Find by email
-const user = await userRepo.findByEmail("john@example.com");
+const user = await userRepo.findByEmail('john@example.com')
 
 // Update user
 if (user) {
   await userRepo.update(user.id, {
-    firstName: "Jonathan",
-  });
+    firstName: 'Jonathan',
+  })
 }
 
 // Search users
-const results = await userRepo.search("john");
+const results = await userRepo.search('john')
 
 // Using transactions
 await sql.begin(async (tx) => {
-  await tx`UPDATE users SET is_active = false WHERE id = 1`;
-  await tx`INSERT INTO audit_log ${tx({ action: "user_deactivated", user_id: 1 })}`;
-});
+  await tx`UPDATE users SET is_active = false WHERE id = 1`
+  await tx`INSERT INTO audit_log ${tx({ action: 'user_deactivated', user_id: 1 })}`
+})
 ```

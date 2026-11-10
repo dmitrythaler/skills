@@ -35,23 +35,23 @@ Vue components stay PascalCase to match the import name. Everything else is keba
 ```vue
 <!-- components/ProductCard.vue -->
 <script setup lang="ts">
-import { computed } from "vue";
-import type { Product } from "@/types/product";
+import { computed } from 'vue'
+import type { Product } from '@/types/product'
 
 interface Props {
-  product: Product;
-  highlighted?: boolean;
+  product: Product
+  highlighted?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
   highlighted: false,
-});
+})
 
 const emit = defineEmits<{
-  click: [productId: number];
-}>();
+  click: [productId: number]
+}>()
 
-const priceFormatted = computed(() => `€${(props.product.basePrice / 100).toFixed(2)}`);
+const priceFormatted = computed(() => `€${(props.product.basePrice / 100).toFixed(2)}`)
 </script>
 
 <template>

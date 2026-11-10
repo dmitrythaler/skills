@@ -6,49 +6,49 @@ Single httpOnly encrypted cookie with server-side conditional refresh. No client
 
 ```typescript
 // utils/auth-token.ts
-import crypto from "node:crypto";
-import { UnauthorizedError } from "./errors.js";
-import { logger } from "./logger.js";
+import crypto from 'node:crypto'
+import { UnauthorizedError } from './errors.js'
+import { logger } from './logger.js'
 
 //  ---------------------------------
 const {
   TOKEN_SECRET,
-  TOKEN_COOKIE_NAME = "auth",
-  TOKEN_REVOCATION_WINDOW_MS = "900000", // 15 minutes
-} = process.env;
+  TOKEN_COOKIE_NAME = 'auth',
+  TOKEN_REVOCATION_WINDOW_MS = '900000', // 15 minutes
+} = process.env
 
 if (!TOKEN_SECRET || TOKEN_SECRET.length < 32) {
-  throw new Error("TOKEN_SECRET must be set and at least 32 characters");
+  throw new Error('TOKEN_SECRET must be set and at least 32 characters')
 }
 
-const ALGORITHM = "aes-256-gcm";
-const KEY = crypto.scryptSync(TOKEN_SECRET, "salt", 32);
-const REVOCATION_WINDOW = Number(TOKEN_REVOCATION_WINDOW_MS);
+const ALGORITHM = 'aes-256-gcm'
+const KEY = crypto.scryptSync(TOKEN_SECRET, 'salt', 32)
+const REVOCATION_WINDOW = Number(TOKEN_REVOCATION_WINDOW_MS)
 
 export interface TokenPayload {
-  userId: number;
-  email: string;
-  roles: string[];
-  issuedAt: number;
+  userId: number
+  email: string
+  roles: string[]
+  issuedAt: number
 }
 
 /**
  * Encrypt and sign a token payload into an opaque string
  */
 export function encryptToken(payload: TokenPayload): string {
-  const iv = crypto.randomBytes(16);
-  const cipher = crypto.createCipheriv(ALGORITHM, KEY, iv);
+  const iv = crypto.randomBytes(16)
+  const cipher = crypto.createCipheriv(ALGORITHM, KEY, iv)
 
-  const json = JSON.stringify(payload);
-  const encrypted = Buffer.concat([cipher.update(json, "utf8"), cipher.final()]);
-  const authTag = cipher.getAuthTag();
+  const json = JSON.stringify(payload)
+  const encrypted = Buffer.concat([cipher.update(json, 'utf8'), cipher.final()])
+  const authTag = cipher.getAuthTag()
 
   // iv:authTag:ciphertext — all base64url
   return [
-    iv.toString("base64url"),
-    authTag.toString("base64url"),
-    encrypted.toString("base64url"),
-  ].join(".");
+    iv.toString('base64url'),
+    authTag.toString('base64url'),
+    encrypted.toString('base64url'),
+  ].join('.')
 }
 
 /**
@@ -57,18 +57,18 @@ export function encryptToken(payload: TokenPayload): string {
  */
 export function decryptToken(token: string): TokenPayload {
   try {
-    const [ivB64, tagB64, dataB64] = token.split(".");
-    const iv = Buffer.from(ivB64, "base64url");
-    const authTag = Buffer.from(tagB64, "base64url");
-    const encrypted = Buffer.from(dataB64, "base64url");
+    const [ivB64, tagB64, dataB64] = token.split('.')
+    const iv = Buffer.from(ivB64, 'base64url')
+    const authTag = Buffer.from(tagB64, 'base64url')
+    const encrypted = Buffer.from(dataB64, 'base64url')
 
-    const decipher = crypto.createDecipheriv(ALGORITHM, KEY, iv);
-    decipher.setAuthTag(authTag);
+    const decipher = crypto.createDecipheriv(ALGORITHM, KEY, iv)
+    decipher.setAuthTag(authTag)
 
-    const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]);
-    return JSON.parse(decrypted.toString("utf8"));
+    const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()])
+    return JSON.parse(decrypted.toString('utf8'))
   } catch {
-    throw new UnauthorizedError("Invalid auth token");
+    throw new UnauthorizedError('Invalid auth token')
   }
 }
 
@@ -76,7 +76,7 @@ export function decryptToken(token: string): TokenPayload {
  * Check whether the token is old enough to warrant a refresh
  */
 export function needsRefresh(payload: TokenPayload): boolean {
-  return Date.now() - payload.issuedAt > REVOCATION_WINDOW;
+  return Date.now() - payload.issuedAt > REVOCATION_WINDOW
 }
 ```
 
@@ -84,22 +84,17 @@ export function needsRefresh(payload: TokenPayload): boolean {
 
 ```typescript
 // middleware/auth.middleware.ts
-import type { Request, Response, NextFunction } from "express";
-import {
-  decryptToken,
-  encryptToken,
-  needsRefresh,
-  type TokenPayload,
-} from "../utils/auth-token.js";
-import { UnauthorizedError } from "../utils/errors.js";
-import { logger } from "../utils/logger.js";
+import type { Request, Response, NextFunction } from 'express'
+import { decryptToken, encryptToken, needsRefresh, type TokenPayload } from '../utils/auth-token.js'
+import { UnauthorizedError } from '../utils/errors.js'
+import { logger } from '../utils/logger.js'
 
-const { TOKEN_COOKIE_NAME = "auth" } = process.env;
+const { TOKEN_COOKIE_NAME = 'auth' } = process.env
 
 declare global {
   namespace Express {
     interface Request {
-      user?: TokenPayload;
+      user?: TokenPayload
     }
   }
 }
@@ -120,20 +115,20 @@ export const authenticate = (
 ) => {
   return async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const token = req.cookies?.[TOKEN_COOKIE_NAME];
+      const token = req.cookies?.[TOKEN_COOKIE_NAME]
       if (!token) {
-        throw new UnauthorizedError("No auth token");
+        throw new UnauthorizedError('No auth token')
       }
 
-      const payload = decryptToken(token);
+      const payload = decryptToken(token)
 
       if (needsRefresh(payload)) {
         // hit the DB to check bans, role changes, etc.
-        const user = await resolveUser(payload.userId);
+        const user = await resolveUser(payload.userId)
         if (!user || !user.isActive) {
           // clear the stale cookie
-          res.clearCookie(TOKEN_COOKIE_NAME);
-          throw new UnauthorizedError("Account deactivated");
+          res.clearCookie(TOKEN_COOKIE_NAME)
+          throw new UnauthorizedError('Account deactivated')
         }
 
         // re-issue with fresh data
@@ -142,35 +137,35 @@ export const authenticate = (
           email: user.email,
           roles: user.roles,
           issuedAt: Date.now(),
-        };
-        setAuthCookie(res, refreshed);
-        req.user = refreshed;
-        logger.http.debug(`Token refreshed for user ${payload.userId}`);
+        }
+        setAuthCookie(res, refreshed)
+        req.user = refreshed
+        logger.http.debug(`Token refreshed for user ${payload.userId}`)
       } else {
-        req.user = payload;
+        req.user = payload
       }
 
-      next();
+      next()
     } catch (error) {
-      next(error);
+      next(error)
     }
-  };
-};
+  }
+}
 
 /**
  * Sets the encrypted auth cookie on the response.
  * Used by both the login flow and the refresh logic.
  */
 export function setAuthCookie(res: Response, payload: TokenPayload): void {
-  const token = encryptToken(payload);
+  const token = encryptToken(payload)
   res.cookie(TOKEN_COOKIE_NAME, token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "strict",
-    path: "/",
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'strict',
+    path: '/',
     // match cookie lifetime to a reasonable session length
     maxAge: 24 * 3_600_000, // 1 day
-  });
+  })
 }
 ```
 
@@ -178,25 +173,25 @@ export function setAuthCookie(res: Response, payload: TokenPayload): void {
 
 ```typescript
 // services/auth.service.ts
-import bcrypt from "bcrypt";
-import type { Response } from "express";
+import bcrypt from 'bcrypt'
+import type { Response } from 'express'
 
-import { UserDAL } from "../dal/user.dal.js";
-import { UnauthorizedError, ConflictError } from "../utils/errors.js";
-import { setAuthCookie, type TokenPayload } from "../middleware/auth.middleware.js";
+import { UserDAL } from '../dal/user.dal.js'
+import { UnauthorizedError, ConflictError } from '../utils/errors.js'
+import { setAuthCookie, type TokenPayload } from '../middleware/auth.middleware.js'
 
 export class AuthService {
   constructor(private userDAL: UserDAL) {}
 
   async login(email: string, password: string, res: Response) {
-    const user = await this.userDAL.findByEmail(email);
+    const user = await this.userDAL.findByEmail(email)
     if (!user) {
-      throw new UnauthorizedError("Invalid credentials");
+      throw new UnauthorizedError('Invalid credentials')
     }
 
-    const isValid = await bcrypt.compare(password, user.password);
+    const isValid = await bcrypt.compare(password, user.password)
     if (!isValid) {
-      throw new UnauthorizedError("Invalid credentials");
+      throw new UnauthorizedError('Invalid credentials')
     }
 
     const payload: TokenPayload = {
@@ -204,19 +199,19 @@ export class AuthService {
       email: user.email,
       roles: [], // populate from DB as needed
       issuedAt: Date.now(),
-    };
-    setAuthCookie(res, payload);
+    }
+    setAuthCookie(res, payload)
 
     return {
       id: user.id,
       email: user.email,
       username: user.username,
-    };
+    }
   }
 
   async logout(res: Response) {
-    const { TOKEN_COOKIE_NAME = "auth" } = process.env;
-    res.clearCookie(TOKEN_COOKIE_NAME);
+    const { TOKEN_COOKIE_NAME = 'auth' } = process.env
+    res.clearCookie(TOKEN_COOKIE_NAME)
   }
 }
 ```
@@ -226,10 +221,10 @@ export class AuthService {
 ```typescript
 // resolver or route handler
 // Returns the current user info from the token — no DB hit
-app.get("/me", authenticate(resolveUser), (req, res) => {
-  const { userId, email, roles } = req.user!;
-  res.json({ userId, email, roles });
-});
+app.get('/me', authenticate(resolveUser), (req, res) => {
+  const { userId, email, roles } = req.user!
+  res.json({ userId, email, roles })
+})
 ```
 
 ## Environment Variables

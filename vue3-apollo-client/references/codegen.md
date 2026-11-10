@@ -14,16 +14,16 @@ The `client-preset` is the modern path — generates **typed document nodes** th
 
 ```typescript
 // packages/storefront/codegen.ts
-import type { CodegenConfig } from "@graphql-codegen/cli";
+import type { CodegenConfig } from '@graphql-codegen/cli'
 
 const config: CodegenConfig = {
   // Schema source — point at the running dev API. For CI, can point at a
   // committed schema.graphql instead to avoid needing a live API.
-  schema: "http://localhost:4000/graphql",
-  documents: ["src/graphql/**/*.graphql"],
+  schema: 'http://localhost:4000/graphql',
+  documents: ['src/graphql/**/*.graphql'],
   generates: {
-    "./src/graphql-generated/": {
-      preset: "client",
+    './src/graphql-generated/': {
+      preset: 'client',
       config: {
         // useTypeImports: emits `import type` instead of `import` for type-only
         // imports. Helps with strict ESM and dead-code elimination.
@@ -35,9 +35,9 @@ const config: CodegenConfig = {
   // result types and Apollo adds them at runtime anyway via the cache.
   config: { skipTypename: false },
   ignoreNoDocuments: true, // tolerable during initial scaffolding
-};
+}
 
-export default config;
+export default config
 ```
 
 ## Scripts
@@ -128,15 +128,15 @@ After `pnpm codegen`, the output has typed document nodes:
 
 ```typescript
 // src/composables/useProducts.ts
-import { useQuery } from "@vue/apollo-composable";
-import { computed, type MaybeRef, unref } from "vue";
+import { useQuery } from '@vue/apollo-composable'
+import { computed, type MaybeRef, unref } from 'vue'
 
-import { ProductsDocument, type ProductFilter } from "@/graphql-generated/graphql";
+import { ProductsDocument, type ProductFilter } from '@/graphql-generated/graphql'
 
 interface UseProductsArgs {
-  filter?: MaybeRef<ProductFilter | undefined>;
-  limit?: MaybeRef<number>;
-  offset?: MaybeRef<number>;
+  filter?: MaybeRef<ProductFilter | undefined>
+  limit?: MaybeRef<number>
+  offset?: MaybeRef<number>
 }
 
 export function useProducts(args: UseProductsArgs = {}) {
@@ -144,11 +144,11 @@ export function useProducts(args: UseProductsArgs = {}) {
     filter: unref(args.filter),
     limit: unref(args.limit) ?? 20,
     offset: unref(args.offset) ?? 0,
-  }));
+  }))
 
   const query = useQuery(ProductsDocument, variables, {
-    fetchPolicy: "cache-and-network",
-  });
+    fetchPolicy: 'cache-and-network',
+  })
 
   return {
     products: computed(() => query.result.value?.products.items ?? []),
@@ -156,7 +156,7 @@ export function useProducts(args: UseProductsArgs = {}) {
     loading: query.loading,
     error: query.error,
     refetch: query.refetch,
-  };
+  }
 }
 ```
 
