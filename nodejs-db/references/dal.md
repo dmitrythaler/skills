@@ -188,7 +188,7 @@ CREATE INDEX idx_users_created_at ON users(created_at);
 
 ```typescript
 // Example: Using the UserDAL
-import { PostgresClient, UserDAL } from '@forqueta/dal'
+import { PostgresClient, UserDAL } from '@app/dal'
 
 const dbClient = await PostgresClient.getInstance()
 const sql = dbClient.getSQL()

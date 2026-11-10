@@ -50,13 +50,13 @@ Database migration runner with advisory locking. See [references/migrations.md](
 
 ## Architectural Pattern
 
-All DB code lives in **one DAL package** that every service imports (`@forqueta/dal`). Keeping
+All DB code lives in **one DAL package** that every service imports (`@app/dal`). Keeping
 the DALs per service makes them drift. It is a **source package**: `exports` points at
 `src/index.ts`, nothing is built; tsx runs it in dev and tests.
 
 ```
 packages/
-├── dal/                          # @forqueta/dal
+├── dal/                          # @app/dal
 │   ├── package.json              # "exports": { ".": "./src/index.ts" }
 │   ├── tsconfig.json             # noEmit
 │   ├── src/
@@ -70,8 +70,8 @@ packages/
 │   │   ├── 2026-06-14T10:00:00.create-tables.js
 │   │   └── 2026-06-14T10:01:00.seed-initial-data.js
 │   └── test/                     # migrations + lock tests (testcontainers)
-├── api/                          # imports @forqueta/dal; services/ = business logic
-└── worker/                       # imports @forqueta/dal
+├── api/                          # imports @app/dal; services/ = business logic
+└── worker/                       # imports @app/dal
 ```
 
 Consequences of a source package:

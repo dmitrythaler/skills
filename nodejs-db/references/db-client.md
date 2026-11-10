@@ -145,7 +145,7 @@ export class PostgresClient {
 ```typescript
 // packages/worker/src/dal/db-client.ts — one connection that holds session locks
 import postgres, { type Sql } from 'postgres'
-import { connectionOptions } from '@forqueta/dal'
+import { connectionOptions } from '@app/dal'
 
 export function createLockSql(onClose: () => void): Sql {
   return postgres({
