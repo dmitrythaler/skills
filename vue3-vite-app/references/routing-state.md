@@ -1,180 +1,130 @@
 # Vue Router + Pinia Patterns
 
-## Vue Router — MPA mode
+## Vue Router — SPA with route groups
 
-Most storefront pages are flat — one HTML, one Vue root, no sub-routes. Skip Vue Router entirely on those pages.
-
-A few "islands" inside the MPA have sub-routes (account, auth). Wrap their entry in a Router instance scoped to a path prefix:
-
-```typescript
-// src/entries/account.ts
-import { createApp } from 'vue'
-import { createRouter, createWebHistory } from 'vue-router'
-
-import AccountShell from '../pages/AccountShell.vue'
-import AccountProfile from '../pages/account/Profile.vue'
-import AccountOrders from '../pages/account/Orders.vue'
-import AccountOrderDetail from '../pages/account/OrderDetail.vue'
-import AccountAddresses from '../pages/account/Addresses.vue'
-
-const router = createRouter({
-  history: createWebHistory('/account'),
-  routes: [
-    { path: '/', component: AccountProfile },
-    { path: '/orders', component: AccountOrders },
-    { path: '/orders/:id', component: AccountOrderDetail, props: true },
-    { path: '/addresses', component: AccountAddresses },
-  ],
-})
-
-// ... pinia + apollo setup omitted
-
-const app = createApp(AccountShell)
-app.use(router)
-app.mount('#app')
-```
-
-The host (Nginx/Caddy) needs a try_files-style rule for `/account/*` to serve `account.html` so deep links work — same as any SPA fallback, but scoped to the island.
-
-## Vue Router — SPA mode (admin)
-
-Whole app under one router:
+One router for the whole app. Audiences are **route groups** marked by `meta`, not separate
+apps: e.g. a public group (landing, funnel, login) and an owner group behind a guard. Moving from
+one group to the other (signup, login) is a router navigation, not a page load.
 
 ```typescript
 // src/router/index.ts
 import { createRouter, createWebHistory } from 'vue-router'
+
 import { useAuthStore } from '@/stores/authStore'
 
-import Dashboard from '@/pages/Dashboard.vue'
-import LoginPage from '@/pages/LoginPage.vue'
-import ProductList from '@/pages/products/ProductList.vue'
-import ProductEdit from '@/pages/products/ProductEdit.vue'
-// ...
+declare module 'vue-router' {
+  interface RouteMeta {
+    // Owner area: needs a signed-in user.
+    owner?: boolean
+  }
+}
 
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/login', component: LoginPage, meta: { public: true } },
-    { path: '/', component: Dashboard },
-    { path: '/products', component: ProductList },
-    { path: '/products/new', component: ProductEdit },
-    { path: '/products/:id', component: ProductEdit, props: true },
-    // ...
+    { path: '/', name: 'landing', component: () => import('@/pages/LandingPage.vue') },
+    { path: '/login', name: 'login', component: () => import('@/pages/LoginPage.vue') },
+    {
+      path: '/places',
+      meta: { owner: true }, // children inherit it through to.meta
+      children: [
+        { path: '', name: 'places', component: () => import('@/pages/owner/PlacesPage.vue') },
+      ],
+    },
+    {
+      path: '/:path(.*)*',
+      name: 'not-found',
+      component: () => import('@/pages/NotFoundPage.vue'),
+    },
   ],
 })
 
+// main.ts loads the user before the router starts, so `user` is known here.
 router.beforeEach((to) => {
-  const auth = useAuthStore()
-  if (!to.meta.public && !auth.user) {
-    return { path: '/login', query: { next: to.fullPath } }
+  if (to.meta.owner && !useAuthStore().user) {
+    return { name: 'login', query: { next: to.fullPath } }
   }
 })
 ```
 
-Auth guard uses the auth store, which is hydrated via `me()` query on app boot (see `vue3-apollo-client` for the auth integration).
+Rules:
+
+- **Type `RouteMeta`** with module augmentation — no string-keyed `meta` lookups.
+- **Lazy-load pages** with `() => import(...)`.
+- **Navigate by `name`**, not by path strings.
+- **The guard is UX, not security.** Every protected resolver checks the session on the API.
+- A role-gated app (staff admin) uses the same guard with `useAuthStore().user?.role === 'admin'`.
 
 ## Pinia stores
 
 Convention: one store per file in `stores/`, named `xStore.ts`, exporting `useXStore()`.
 
-### Cart store with localStorage
-
-The cart is the canonical example of state that lives on the client only (no server cart). Persists across reloads via `pinia-plugin-persistedstate`.
-
-```typescript
-// stores/cartStore.ts
-import { defineStore } from 'pinia'
-
-export interface CartItem {
-  productId: number
-  sizeId: number | null
-  name: string // snapshot for display when product is unavailable
-  unitPrice: number // cents; snapshot too
-  quantity: number
-}
-
-export const useCartStore = defineStore('cart', {
-  state: () => ({
-    items: [] as CartItem[],
-  }),
-  getters: {
-    count: (s) => s.items.reduce((n, i) => n + i.quantity, 0),
-    subtotal: (s) => s.items.reduce((n, i) => n + i.unitPrice * i.quantity, 0),
-  },
-  actions: {
-    add(item: CartItem) {
-      const existing = this.items.find(
-        (i) => i.productId === item.productId && i.sizeId === item.sizeId,
-      )
-      if (existing) existing.quantity += item.quantity
-      else this.items.push(item)
-    },
-    setQuantity(productId: number, sizeId: number | null, quantity: number) {
-      const item = this.items.find((i) => i.productId === productId && i.sizeId === sizeId)
-      if (!item) return
-      if (quantity <= 0) {
-        this.items = this.items.filter((i) => i !== item)
-      } else {
-        item.quantity = quantity
-      }
-    },
-    clear() {
-      this.items = []
-    },
-  },
-  // Persists to localStorage under key "cart" by default.
-  persist: true,
-})
-```
-
 ### Auth store — no persistence
 
-Auth uses an httpOnly cookie set by the API. JS can't read the cookie. The store just caches the result of the `me` query so components can sync-read `user`:
+Auth uses an httpOnly cookie set by the API. JS cannot read the cookie. The store only caches the
+result of the `me` query so components and the guard can read `user` synchronously. The type
+comes from codegen, not a hand-written interface.
 
 ```typescript
 // stores/authStore.ts
 import { defineStore } from 'pinia'
 
-export interface AuthUser {
-  id: number
-  email: string
-  firstName: string
-  lastName: string
-  role: 'customer' | 'admin'
-  emailVerified: boolean
-}
+import { apolloClient } from '@/apollo/client'
+import { MeDocument, type MeQuery } from '@/graphql-generated/graphql'
 
+export type AuthUser = NonNullable<MeQuery['me']>
+
+// The httpOnly session cookie is the source of truth; this only caches `me`.
+// No persistence: it is loaded again on every app start.
 export const useAuthStore = defineStore('auth', {
   state: () => ({
     user: null as AuthUser | null,
-    loaded: false, // true once me() has returned (even null)
   }),
   actions: {
+    async load() {
+      try {
+        const { data } = await apolloClient.query({
+          query: MeDocument,
+          fetchPolicy: 'network-only',
+          errorPolicy: 'ignore', // anonymous must not throw
+        })
+        this.user = data?.me ?? null
+      } catch {
+        this.user = null
+      }
+    },
     setUser(user: AuthUser | null) {
       this.user = user
-      this.loaded = true
     },
     clear() {
       this.user = null
-      this.loaded = true
     },
   },
-  // No persist — the cookie is the source of truth, refetched on each app boot.
 })
 ```
 
-### When to use a store vs a composable
+`main.ts` awaits `load()` before it mounts the app, so there is no `loaded` flag and no
+"logged-out flash".
 
-- **Store** — state that's read by multiple components and outlives a single page interaction. Cart, auth, settings.
-- **Composable** — one-off async (queries, mutations) and component-local helpers. `useProduct(slug)`, `useDebounce(fn)`.
+### Client-only state with localStorage
 
-Don't dump query results into a store by default. They get stale, and Apollo's cache is already a store.
-
-## Pinia setup
+State that exists only on the client (a draft, a cart without a server cart, UI settings) can
+persist across reloads with `pinia-plugin-persistedstate`. Never for auth.
 
 ```typescript
-// in each entry .ts
-import { createPinia } from 'pinia'
+// stores/draftStore.ts
+import { defineStore } from 'pinia'
+
+export const useDraftStore = defineStore('draft', {
+  state: () => ({
+    address: '',
+  }),
+  persist: true, // localStorage key "draft"
+})
+```
+
+```typescript
+// main.ts — only when a store uses `persist`
 import piniaPersistedstate from 'pinia-plugin-persistedstate'
 
 const pinia = createPinia()
@@ -182,4 +132,17 @@ pinia.use(piniaPersistedstate)
 app.use(pinia)
 ```
 
-Persistedstate only does anything for stores that opt in (`persist: true`). Cheap to include globally.
+### When to use a store vs a composable
+
+- **Store** — state that is read by many components and lives longer than one page interaction:
+  auth, client-only drafts, settings.
+- **Composable** — one async operation (query, mutation) and component-local helpers.
+
+Do not copy query results into a store. They go stale, and the Apollo cache is already a store.
+
+## MPA option — routers per island
+
+In an MPA (see `vite-config.md`), flat pages have no router. An island with sub-routes gets its
+own router scoped to its prefix — `createWebHistory('/account')` — and the host serves
+`account.html` for `/account/*`. Guards then live per island; a page with no router checks
+`useAuthStore().user` in setup and redirects with `window.location.assign`.

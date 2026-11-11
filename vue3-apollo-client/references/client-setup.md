@@ -6,7 +6,8 @@
 pnpm --filter <package> add @apollo/client @vue/apollo-composable graphql
 ```
 
-`@apollo/client` is the core. `@vue/apollo-composable` is the Vue 3 Composition-API binding (provides `useQuery`, `useMutation`, etc.). `graphql` is the peer dependency for parsing.
+`@apollo/client` is the core. `@vue/apollo-composable` is the Vue 3 Composition-API binding
+(`useQuery`, `useMutation`, …). `graphql` is the peer dependency for parsing.
 
 ## Client construction
 
@@ -15,101 +16,89 @@ pnpm --filter <package> add @apollo/client @vue/apollo-composable graphql
 import { ApolloClient, HttpLink, InMemoryCache, from } from '@apollo/client/core'
 
 import { errorLink } from './error-link'
-import { typePolicies } from './cache'
-import { config } from '@/config'
 
-const httpLink = new HttpLink({
-  uri: config.apiUrl,
-  // CRITICAL: sends and receives the httpOnly auth cookie automatically.
-  // Without this, the server sees every request as anonymous.
-  credentials: 'include',
-})
+// Same origin (the Vite proxy in dev, the host's reverse proxy in production).
+// `include` still sends the httpOnly cookies if the API moves to another origin.
+const httpLink = new HttpLink({ uri: '/graphql', credentials: 'include' })
 
 export const apolloClient = new ApolloClient({
   link: from([errorLink, httpLink]),
-  cache: new InMemoryCache({ typePolicies }),
-  // Sensible defaults; per-query can still override.
+  cache: new InMemoryCache(), // add typePolicies (apollo/cache.ts) only when needed
   defaultOptions: {
     watchQuery: { fetchPolicy: 'cache-first', errorPolicy: 'all' },
     query: { fetchPolicy: 'cache-first', errorPolicy: 'all' },
     mutate: { errorPolicy: 'all' },
   },
-  // Dev-only — wires Apollo Client devtools extension. Disabled in prod for perf.
   connectToDevTools: import.meta.env.DEV,
 })
 ```
 
-`credentials: 'include'` is **mandatory** — same-origin defaults to `same-origin` which does not send cross-origin cookies, and `omit` strips even same-origin cookies. With it, the cookie set on `/auth/login` is sent on every subsequent `/graphql` request.
+### Why a relative `/graphql`
 
-For CORS to work with credentials, the API must:
+The API is on the **same origin** as the app: the Vite dev server proxies `/graphql` to the API
+(`API_URL`, see `vue3-vite-app` → `vite-config.md`), and the production host does the same.
 
-- Set `Access-Control-Allow-Origin` to the specific origin (not `*`)
-- Set `Access-Control-Allow-Credentials: true`
+- The session cookie can be `SameSite=Strict`, and the browser sends it with no CORS setup.
+- There is no API URL in the client bundle and no `VITE_API_URL`.
 
-The existing API CORS middleware (`nodejs-graphql-server`) already handles this.
+Only if the API must be on another origin: set `uri` to it, keep `credentials: 'include'`, and
+the API must answer with `Access-Control-Allow-Origin: <exact origin>` (not `*`) and
+`Access-Control-Allow-Credentials: true`. `SameSite=Strict` then breaks for cross-site origins.
+Prefer the proxy.
 
 ## Providing the client to the app
 
 ```typescript
-// in each entry .ts (MPA) or main.ts (SPA)
-import { createApp } from 'vue'
+// src/main.ts
 import { DefaultApolloClient } from '@vue/apollo-composable'
-
 import { apolloClient } from './apollo/client'
-import App from './App.vue'
 
-const app = createApp(App)
 app.provide(DefaultApolloClient, apolloClient)
-app.mount('#app')
 ```
 
-Components use `useQuery` / `useMutation` from `@vue/apollo-composable` — they pick up the client via `inject`.
+`useQuery` / `useMutation` pick the client up through `inject`. Code outside components (stores,
+the error link) imports `apolloClient` directly.
 
-## Error link — network + auth global handling
+## Error link — global handling only
+
+Only two things are global: a lost session, and logging. Every other GraphQL error stays with the
+composable that made the call.
 
 ```typescript
 // src/apollo/error-link.ts
 import { onError } from '@apollo/client/link/error'
 
+import { router } from '@/router'
 import { useAuthStore } from '@/stores/authStore'
 
+// Session gone → forget the user, and leave the signed-in area.
 export const errorLink = onError(({ graphQLErrors, networkError, operation }) => {
-  // GraphQL errors: log for visibility, but let composables surface them locally.
-  // Exception: auth errors trigger a global logout + redirect to login.
-  if (graphQLErrors) {
-    for (const err of graphQLErrors) {
-      if (
-        err.extensions?.code === 'UNAUTHENTICATED' ||
-        err.message.toLowerCase().includes('not authenticated')
-      ) {
-        // Clear local cached user, redirect to login on protected pages.
-        // The server has already invalidated/rejected the session.
-        const auth = useAuthStore()
-        auth.clear()
-        // Only redirect if we're not already on a public page.
-        if (!window.location.pathname.startsWith('/auth/')) {
-          window.location.assign(`/auth/login?next=${encodeURIComponent(window.location.pathname)}`)
-        }
+  for (const err of graphQLErrors ?? []) {
+    if (err.extensions?.code === 'UNAUTHENTICATED') {
+      useAuthStore().clear()
+      const route = router.currentRoute.value
+      if (route.meta.owner) {
+        void router.push({ name: 'login', query: { next: route.fullPath } })
       }
-      if (import.meta.env.DEV) {
-        console.warn('[graphql]', operation.operationName, err.message)
-      }
+    }
+    if (import.meta.env.DEV) {
+      console.warn('[graphql]', operation.operationName, err.message)
     }
   }
-
-  if (networkError) {
-    // Surface separately from GraphQL errors — usually means API is down,
-    // or the user is offline. Composables can render a banner; we just log here.
-    if (import.meta.env.DEV) {
-      console.error('[network]', operation.operationName, networkError)
-    }
+  if (networkError && import.meta.env.DEV) {
+    console.error('[network]', operation.operationName, networkError)
   }
 })
 ```
 
+- Match on `extensions.code` (set by the API's error classes), never on message text.
+- Redirect with the router and only from routes of the signed-in group (`meta.owner`); a public
+  page stays where it is.
+
 ## Cache type policies
 
-Type policies define identity (`keyFields`) and merge behavior. Default behavior (merge by `__typename` + `id`) works for most entities; override only where it doesn't.
+The default identity (`__typename` + `id`) works for most entities. Add `apollo/cache.ts` with
+`typePolicies` only for a real need — typically a paginated list field:
 
 ```typescript
 // src/apollo/cache.ts
@@ -118,10 +107,8 @@ import type { TypePolicies } from '@apollo/client/cache'
 export const typePolicies: TypePolicies = {
   Query: {
     fields: {
-      // Pagination merge — when paginating `products` query, merge incoming
-      // page into the cached list. Without this, the cache overwrites on every
-      // page change. Adjust to your pagination shape (offset or cursor).
-      products: {
+      // Offset pagination: merge each page into the cached list.
+      items: {
         keyArgs: ['filter'],
         merge(existing, incoming, { args }) {
           const offset = args?.offset ?? 0
@@ -134,19 +121,17 @@ export const typePolicies: TypePolicies = {
       },
     },
   },
-  // Most entities inherit the default keyFields: ['id']. Override only if needed:
-  // Customer: { keyFields: ['id'] },  // already default — don't bother
 }
 ```
 
-Pagination merge functions are subtle. Test by paginating to page 2, then navigating away and back — the cache should produce the merged list.
+Test a merge function: go to page 2, leave, come back — the cache must give the merged list.
 
 ## When to bust the cache
 
-Three options, picked per-mutation:
+Picked per mutation:
 
-1. **`update` callback** — fastest UX. The mutation writes directly into the cache.
-2. **`refetchQueries`** — the cache is invalidated and refetched. Round-trip, but simpler.
-3. **Manual `client.refetchQueries({ include: [...] })`** — for cross-component invalidation.
+1. **`update` callback** — fastest UX. The mutation writes into the cache.
+2. **`refetchQueries`** — simpler; costs a round trip.
+3. **`apolloClient.refetchQueries({ include: [...] })`** — for effects across pages.
 
 See `composables.md` for examples.

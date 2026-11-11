@@ -17,21 +17,24 @@ Scaffolds a Node.js monorepo where **every service runs in a container** via Doc
 
 1. **Docker Compose runs everything** — databases, caches, message brokers, and the app services themselves. No "install Postgres locally" steps.
 2. **pnpm is the only package manager.** Enforce via `packageManager` in root `package.json` and Corepack inside containers.
-3. **pnpm workspaces** for the monorepo. Root `pnpm-workspace.yaml` declares package globs. Never install deps at the root unless they are genuinely dev-tooling (eslint, prettier, husky).
-4. **Secrets live in a separate compose file** (`secrets.yaml`) merged at runtime via `-f docker-compose.yaml -f secrets.yaml`. The real `secrets.yaml` is gitignored; commit `secrets.yaml.example`.
+3. **pnpm workspaces** for the monorepo. Root `pnpm-workspace.yaml` declares package globs. Never install deps at the root unless they are genuinely dev-tooling (e.g. the formatter, `oxfmt`).
+4. **Every service has a compose profile, and the `dk:*` scripts pass `--profile all`.** Without a profile flag, compose starts none of the profiled services.
+5. **Secrets live in a separate compose file** (`secrets.yaml`) merged at runtime via `-f docker-compose.yaml -f secrets.yaml`. The real `secrets.yaml` is gitignored; commit `secrets.yaml.example`.
 
 ## Layout
 
 ```
 <project-root>/
   tools/
-    docker-compose.yaml        # services: db + api + storefront + admin
-    secrets.yaml               # gitignored, overrides env for api
+    docker-compose.yaml        # services: db + storage + api + worker + storefront + admin
+    secrets.yaml               # gitignored, adds secret env per service
     secrets.yaml.example       # committed template
   pnpm-workspace.yaml
   package.json                 # root, private, pnpm scripts
   packages/
     api/          package.json  -> @<scope>/api
+    worker/       package.json  -> @<scope>/worker      (optional: background jobs)
+    dal/          package.json  -> @<scope>/dal         (optional: shared DB package, see nodejs-db)
     storefront/   package.json  -> @<scope>/storefront
     admin/        package.json  -> @<scope>/admin
   shared/         package.json  -> @<scope>/shared  (optional)
@@ -41,8 +44,8 @@ Scaffolds a Node.js monorepo where **every service runs in a container** via Doc
 
 Templates are in [`references/`](references/). Copy and adapt — do not link or symlink.
 
-- [`references/docker-compose.yaml`](references/docker-compose.yaml) — postgres + three node services bind-mounting the repo into `/workspace`. Node services run `corepack enable && pnpm --filter <pkg> dev` so the container uses the pnpm version pinned in root `package.json`.
-- [`references/secrets.yaml`](references/secrets.yaml) — an overlay compose file that only sets `environment:` on the `api` service. Pattern: run `docker compose -f docker-compose.yaml -f secrets.yaml up`. Ship `secrets.yaml.example` with placeholder values; add `secrets.yaml` to `.gitignore`.
+- [`references/docker-compose.yaml`](references/docker-compose.yaml) — postgres + MinIO (+ optional Redis) + node services bind-mounting the repo into `/workspace`. Node services run `corepack enable && pnpm install --frozen-lockfile && pnpm dev` from their package folder so the container uses the pnpm version pinned in root `package.json`.
+- [`references/secrets.yaml`](references/secrets.yaml) — an overlay compose file that only sets `environment:` on the services that need secrets (`api`, `worker`). Pattern: run `docker compose -f docker-compose.yaml -f secrets.yaml up`. Ship `secrets.yaml.example` with placeholder values; add `secrets.yaml` to `.gitignore`.
 - [`references/pnpm-workspace.yaml`](references/pnpm-workspace.yaml) — workspace globs. Add entries as the project grows; do not flatten packages into the root.
 
 ## Workflow when applying this skill
@@ -50,14 +53,14 @@ Templates are in [`references/`](references/). Copy and adapt — do not link or
 1. **Root `package.json`** — private, set `"packageManager": "pnpm@<current>"`, set `"engines": { "node": ">=<current-LTS>" }`. Add these script shortcuts:
 
    ```
-   dk:up         docker compose -f tools/docker-compose.yaml -f tools/secrets.yaml up
-   dk:up:detach  docker compose -f tools/docker-compose.yaml -f tools/secrets.yaml up -d
-   dk:down       docker compose -f tools/docker-compose.yaml -f tools/secrets.yaml down
-   dk:logs       docker compose -f tools/docker-compose.yaml -f tools/secrets.yaml logs -f
-   dk:ps         docker compose -f tools/docker-compose.yaml -f tools/secrets.yaml ps
+   dk:up         docker compose -f tools/docker-compose.yaml -f tools/secrets.yaml --profile all up
+   dk:up:detach  docker compose -f tools/docker-compose.yaml -f tools/secrets.yaml --profile all up -d
+   dk:down       docker compose -f tools/docker-compose.yaml -f tools/secrets.yaml --profile all down
+   dk:logs       docker compose -f tools/docker-compose.yaml -f tools/secrets.yaml --profile all logs -f
+   dk:ps         docker compose -f tools/docker-compose.yaml -f tools/secrets.yaml --profile all ps
    ```
 
-2. **Create folder `tools` in the project root and copy ** `docker-compose.yaml` and `secrets.yaml` into it. Keep all docker/composese related stuff there.
+2. **Create folder `tools` in the project root and copy** `docker-compose.yaml` and `secrets.yaml` into it. Keep all docker/compose files there. Set the compose `name:` to the project name.
 
 3. **Create the three demo workspaces** under `packages/` (`api`, `storefront`, `admin`). Each gets a minimal `package.json` with a scoped name like `@<scope>/api` and a `dev` script that matches what `docker-compose.yaml` invokes.
 
@@ -65,12 +68,16 @@ Templates are in [`references/`](references/). Copy and adapt — do not link or
 
 5. **Gitignore** `node_modules`, `.pnpm-store`, `secrets.yaml`, and `.env`. Commit `secrets.yaml.example`.
 
-6. **First run:** `pnpm install` on the host (or in a throwaway node container), then `pnpm docker:up`. The bind mount means `node_modules` installed on the host is reused inside containers — verify architectures match (Alpine Node uses musl; native modules built on glibc hosts may need a container-side install).
+6. **First run:** `pnpm install` on the host (for the editor and host-side tests), then `pnpm dk:up`. Each container installs into its own named `node_modules` volumes, so host and container binaries never mix.
 
 ## Gotchas worth flagging to the user
 
-- **Native modules:** If a workspace depends on native modules (`bcrypt`, `sharp`, `better-sqlite3`), run `pnpm install` _inside_ the container at least once, or switch the image from `-alpine` to the Debian-based `node:<ver>` to get glibc.
+- **Pin the compose project name** (`name:` at the top). The default is the folder basename, `tools`, which every sibling project shares — their containers and volumes collide.
+- **One `node_modules` volume per workspace package** that a service installs, including library packages it imports (e.g. `dal_node_modules`). A package without its volume writes container binaries into the host folder through the bind mount.
+- **Native modules:** use the Debian-based `node:<ver>-bookworm-slim` image (glibc), not `-alpine` (musl) — `sharp` and friends then install prebuilt binaries.
+- **Postgres health check over TCP** (`pg_isready -h 127.0.0.1 …`). The default socket check reports healthy while the init server still runs, and the first connection fails with 57P03.
+- **Frontend → API:** the Vite dev server proxies `/graphql` to `API_URL: http://api:4000` (the compose service name). Not a `VITE_*` var — see `vue3-vite-app`.
 - **Vite `--host`:** Frontend dev servers bound inside a container must be started with `--host` (or `server.host: true` in `vite.config.ts`), otherwise the port forward gets nothing to connect to.
 - **Port mapping:** In the reference compose, storefront maps `3000:5173` and admin maps `3001:5173`. The left number is what the user hits in the browser; the right number is Vite's default inside the container.
-- **Corepack:** Alpine Node images ship with Corepack disabled. Every service command starts with `corepack enable &&` so the pinned pnpm version resolves.
+- **Corepack:** the Node images ship with Corepack disabled. Every service command starts with `corepack enable &&` so the pinned pnpm version resolves.
 - **Secrets precedence:** `docker compose -f a.yaml -f b.yaml` merges `b` onto `a`. Putting `secrets.yaml` second means it wins — that's intended. Never put real secrets in `docker-compose.yaml`.

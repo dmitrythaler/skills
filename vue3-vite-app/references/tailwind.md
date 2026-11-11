@@ -49,11 +49,11 @@ body {
 }
 ```
 
-Import in each entry:
+Import it once, in `main.ts`:
 
 ```typescript
-// src/entries/home.ts
-import '../styles/main.css'
+// src/main.ts
+import './styles/main.css'
 ```
 
 ## Conventions
@@ -63,7 +63,7 @@ import '../styles/main.css'
 3. **Tokens via `@theme`, not config files.** Tailwind v4 reads `--color-*`, `--font-*`, etc. from the CSS. Don't reintroduce `tailwind.config.ts` — the v4 plugin doesn't need it.
 4. **Responsive prefixes for layout only** — `md:grid-cols-3` is fine. Reaching for `lg:text-base sm:text-sm` on every span is a code smell; the design tokens should handle most font sizing through component variants instead.
 5. **No inline `style=""`** — if it can't be expressed as a class, it's probably a design token gap. Add the token.
-6. **Order classes consistently** — layout → spacing → typography → color → state. A formatter (`prettier-plugin-tailwindcss`) does this automatically and is worth the dep.
+6. **Order classes consistently** — layout → spacing → typography → color → state, by hand. The formatter is oxfmt only; no Prettier plugin sorts them.
 
 ## Example component
 

@@ -33,7 +33,7 @@ See [references/schema-resolvers.md](references/schema-resolvers.md) for:
 See [references/patterns.md](references/patterns.md) for:
 
 - Cursor-based and offset pagination
-- Enum and scalar patterns
+- Closed value sets as literal unions + `String!` (no enums), custom scalars
 - Query depth and complexity limiting
 - Input validation in resolvers
 

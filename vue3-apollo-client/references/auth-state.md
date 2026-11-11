@@ -1,45 +1,16 @@
 # Auth State with httpOnly Cookie Sessions
 
-The API uses an AES-256-GCM encrypted httpOnly cookie for sessions. JS can't read or write the cookie. Apollo Client doesn't know auth exists — it just sends the cookie via `credentials: 'include'`.
+The API keeps the session in an encrypted httpOnly cookie. JS cannot read or write it. Apollo
+Client does not know auth exists — the browser sends the cookie with every `/graphql` request.
 
-What the frontend needs to track:
+The frontend tracks only:
 
-1. **Is the user logged in?** — derived from whether `me()` returns a user.
-2. **Who is the user?** — name, email, role (admin vs customer), `emailVerified` flag.
-3. **Has the auth state loaded yet?** — to avoid flashing "log in" on app boot.
+1. **Is there a user?** — `me` returns a user or `null`.
+2. **Who is it?** — the fields `me` selects (email, role, `emailVerified`, …).
 
-The auth store handles (1)–(3) by caching `me()`'s result. No tokens, no expiry handling, no refresh dance.
+No tokens, no expiry handling, no refresh logic.
 
-## Boot sequence
-
-```typescript
-// in each entry .ts (MPA) or main.ts (SPA), after providing apolloClient
-import { apolloClient } from './apollo/client'
-import { MeDocument } from './graphql-generated/graphql'
-import { useAuthStore } from './stores/authStore'
-
-async function hydrateAuth() {
-  const auth = useAuthStore()
-  try {
-    const { data } = await apolloClient.query({
-      query: MeDocument,
-      fetchPolicy: 'network-only',
-      errorPolicy: 'ignore', // anonymous responses must not throw
-    })
-    auth.setUser(data?.me ?? null)
-  } catch {
-    auth.clear()
-  }
-}
-
-// Fire-and-forget — the app mounts immediately, components can react to
-// `auth.loaded` once it flips true.
-hydrateAuth()
-```
-
-This runs on every page load (MPA) or once on app boot (SPA). The query is cheap; the server hits its sessionMiddleware to validate the cookie and returns the current user or null.
-
-## The `me` GraphQL document
+## The `me` document
 
 ```graphql
 # src/graphql/auth.graphql
@@ -47,113 +18,113 @@ query Me {
   me {
     id
     email
-    firstName
-    lastName
     role
     emailVerified
   }
 }
 ```
 
-The resolver returns `null` for anonymous users — it does **not** throw. Anonymous is a normal state on the storefront (browsing without logging in).
+The resolver returns `null` for an anonymous visitor — it does **not** throw. Anonymous is a
+normal state in a public funnel.
+
+## Boot sequence — load, then mount
+
+The auth store's `load()` runs `me` once (`network-only`, `errorPolicy: 'ignore'`). `main.ts`
+**awaits** it before it installs the router and mounts:
+
+```typescript
+// src/main.ts
+void useAuthStore()
+  .load()
+  .finally(() => {
+    app.use(router)
+    app.mount('#app')
+  })
+```
+
+So the route guard and the first render already know the user: no `loaded` flag, no skeleton
+for the nav, no "logged-out flash". The cost is one small request before the first paint.
+
+The store itself: see `vue3-vite-app` → `routing-state.md` (`AuthUser` is
+`NonNullable<MeQuery['me']>` from codegen).
 
 ## Reading auth in components
 
 ```vue
-<!-- components/UserMenu.vue -->
+<!-- App.vue (nav) -->
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
+
 import { useAuthStore } from '@/stores/authStore'
 
-const auth = useAuthStore()
-const { user, loaded } = storeToRefs(auth)
+const { user } = storeToRefs(useAuthStore())
 </script>
 
 <template>
-  <!-- Don't flicker. Wait for auth.loaded before deciding. -->
-  <div v-if="!loaded" class="h-6 w-20 animate-pulse rounded bg-gray-200" />
-  <div v-else-if="user">
-    <a href="/account">Hi, {{ user.firstName }}</a>
-  </div>
-  <div v-else>
-    <a href="/auth/login">Log in</a>
-  </div>
+  <nav class="flex gap-4 text-sm">
+    <template v-if="user">
+      <RouterLink :to="{ name: 'places' }">My places</RouterLink>
+      <span class="text-gray-500">{{ user.email }}</span>
+    </template>
+    <RouterLink v-else :to="{ name: 'login' }">Log in</RouterLink>
+  </nav>
 </template>
 ```
 
-`storeToRefs` keeps reactivity when destructuring — without it, `user` and `loaded` lose their reactive binding.
+`storeToRefs` keeps reactivity when you destructure.
 
 ## Login flow
 
-1. User submits `/auth/login` form.
-2. `login` mutation runs. API sets the cookie on the response.
-3. Mutation's `update` callback stores the user in the auth store.
-4. Page navigates to `/account` (or wherever).
-
-The server's `Set-Cookie` lands in the browser automatically because the response goes through `credentials: 'include'`. JS doesn't touch the cookie.
+1. The login form calls the `login` mutation composable.
+2. The API sets the cookie on the response; the browser stores it.
+3. The composable puts the returned user into the store (`auth.setUser`).
+4. The page navigates with the router to `route.query.next` or a default route.
 
 ## Logout flow
-
-1. User clicks "Log out".
-2. `logout` mutation runs. API clears the cookie.
-3. Frontend clears the auth store and Apollo cache.
-4. Redirect to `/` or `/auth/login`.
 
 ```typescript
 // composables/useLogout.ts
 import { useMutation } from '@vue/apollo-composable'
+import { useRouter } from 'vue-router'
 
+import { apolloClient } from '@/apollo/client'
 import { LogoutDocument } from '@/graphql-generated/graphql'
 import { useAuthStore } from '@/stores/authStore'
-import { apolloClient } from '@/apollo/client'
 
 export function useLogout() {
   const auth = useAuthStore()
+  const router = useRouter()
   const mutation = useMutation(LogoutDocument)
 
   async function logout() {
-    await mutation.mutate()
+    await mutation.mutate() // the API clears the cookie
     auth.clear()
-    // Drop every cached query — next user (if any) gets a clean slate.
-    await apolloClient.clearStore()
-    window.location.assign('/')
+    await apolloClient.clearStore() // the next user starts with an empty cache
+    await router.push({ name: 'landing' })
   }
 
   return { logout, loading: mutation.loading }
 }
 ```
 
-`clearStore()` wipes the cache but does NOT refetch active queries. After this we navigate to `/`, so there are no active queries to worry about.
+`clearStore()` empties the cache and does not refetch active queries.
 
-## Session expiry / global 401
+## Session expiry
 
-Caught by the error link (see `client-setup.md`). When any query/mutation returns an auth error, the link clears the auth store and — if on a protected route — redirects to login. No per-component handling needed.
+The error link handles it (see `client-setup.md`): an `UNAUTHENTICATED` error clears the store
+and, on a signed-in route, redirects to login with `next`. No per-component handling.
 
-## Admin route guards (SPA)
+## Guards
 
-The SPA admin needs route guards because Vue Router controls navigation. See `vue3-vite-app` → `routing-state.md` for the `router.beforeEach` pattern. The guard checks `auth.user?.role === 'admin'` after `auth.loaded` is true.
-
-In the MPA storefront, route guards aren't needed for normal pages — the server-side resolvers reject unauthorized access and the error link handles the redirect. For pages that should never be rendered to anonymous users (e.g. `/account`), check `auth.user` in the page's setup and redirect early if null:
-
-```typescript
-// pages/AccountShell.vue setup
-import { watchEffect } from 'vue'
-import { useAuthStore } from '@/stores/authStore'
-
-const auth = useAuthStore()
-watchEffect(() => {
-  if (auth.loaded && !auth.user) {
-    window.location.assign(`/auth/login?next=${encodeURIComponent(window.location.pathname)}`)
-  }
-})
-```
+The router guard (`vue3-vite-app` → `routing-state.md`) keeps anonymous users out of the
+signed-in route group; a staff app checks `user.role === 'admin'`. A guard is UX only — every
+protected resolver checks the session on the API.
 
 ## What the frontend never does
 
-- Read or set cookies directly (`document.cookie`).
+- Read or set cookies (`document.cookie`).
 - Store tokens in `localStorage` or `sessionStorage`.
-- Attach `Authorization` headers manually.
-- Implement token refresh logic.
-- Manually expire sessions.
+- Attach `Authorization` headers.
+- Implement token refresh or expiry logic.
 
-If you find yourself doing any of these, the cookie pattern is being undermined. Stop and verify why.
+If code does any of these, the cookie pattern is being undermined. Stop and find out why.

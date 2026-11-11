@@ -1,144 +1,129 @@
 # Vite Configuration
 
-## MPA — multiple HTML entry points
+## SPA — single entry point (default)
 
-Each `.html` file at the package root is an entry point. Vite picks them up via `rollupOptions.input` and each becomes its own bundle, but they share node_modules and any imports from `src/`.
+One `index.html`, one `src/main.ts`, one router. Use this unless public pages need SEO (then see
+"MPA option" below).
 
 ```typescript
 // packages/storefront/vite.config.ts
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
-import { resolve } from 'node:path'
 
+// /graphql goes through the dev server to the API: one origin for the browser,
+// so SameSite=strict cookies work without CORS.
 export default defineConfig({
   plugins: [vue(), tailwindcss()],
   resolve: {
-    alias: { '@': resolve(__dirname, 'src') },
-  },
-  build: {
-    rollupOptions: {
-      input: {
-        main: resolve(__dirname, 'index.html'),
-        catalog: resolve(__dirname, 'catalog.html'),
-        product: resolve(__dirname, 'product.html'),
-        cart: resolve(__dirname, 'cart.html'),
-        checkout: resolve(__dirname, 'checkout.html'),
-        account: resolve(__dirname, 'account.html'),
-        auth: resolve(__dirname, 'auth.html'),
-      },
-    },
+    alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
   server: {
-    port: Number(process.env.VITE_PORT) || 3000,
-    // Apollo Client calls the API directly; dev proxy isn't strictly needed,
-    // but useful if the API runs on a different port to avoid CORS during dev.
+    host: true, // reachable from outside the container
+    port: 5173,
     proxy: {
-      '/graphql': {
-        target: process.env.VITE_API_URL ?? 'http://localhost:4000',
-        changeOrigin: true,
-      },
+      '/graphql': { target: process.env.API_URL ?? 'http://localhost:4000' },
     },
   },
 })
 ```
 
-## SPA — single entry point
+## One origin for the API — proxy, not CORS
+
+The client calls the relative `/graphql`. In dev the Vite server proxies it to the API; in
+production the host that serves the static build (Caddy, Nginx, CDN rule) reverse-proxies
+`/graphql` to the API.
+
+- The browser sees one origin, so the httpOnly session cookie can be `SameSite=Strict` and no
+  CORS setup is needed.
+- **`API_URL`, not `VITE_API_URL`.** It is read by the Vite dev server (Node), not by the client.
+  A `VITE_*` var is inlined into the bundle that every visitor downloads.
+- In compose the target is the service name: `API_URL: http://api:4000`.
+
+## Environment variables
+
+Vite exposes only `VITE_*` vars to client code, and they are public (inlined at build time). Use
+them only for non-secret flags. Never put a secret in a `VITE_*` var.
 
 ```typescript
-// packages/admin/vite.config.ts
-import { defineConfig } from 'vite'
-import vue from '@vitejs/plugin-vue'
-import tailwindcss from '@tailwindcss/vite'
-import { resolve } from 'node:path'
-
-export default defineConfig({
-  plugins: [vue(), tailwindcss()],
-  resolve: {
-    alias: { '@': resolve(__dirname, 'src') },
-  },
-  server: {
-    port: Number(process.env.VITE_PORT) || 3001,
-    proxy: {
-      '/graphql': {
-        target: process.env.VITE_API_URL ?? 'http://localhost:4000',
-        changeOrigin: true,
-      },
-      '/admin/products': {
-        // REST upload endpoint
-        target: process.env.VITE_API_URL ?? 'http://localhost:4000',
-        changeOrigin: true,
-      },
-    },
-  },
-})
+// packages/storefront/src/config.ts — only when a flag is really needed
+export const config = {
+  sentryDsn: import.meta.env.VITE_SENTRY_DSN ?? '',
+} as const
 ```
 
 ## HTML entry shape
 
-Each `.html` file is a thin shell that loads its matching `.ts` entry. The entry boots Vue with the page's root component.
-
 ```html
 <!-- packages/storefront/index.html -->
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Coffee Shop — Specialty Beans & Equipment</title>
-    <meta name="description" content="Freshly roasted specialty coffee, shipped across the EU." />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>App</title>
   </head>
   <body>
     <div id="app"></div>
-    <script type="module" src="/src/entries/home.ts"></script>
+    <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
 ```
 
-## Entry bootstrap shape
+## Entry bootstrap (`main.ts`)
 
-Each entry mounts the app with a router scoped to that page's island.
+The user is loaded **before** the router starts, so the route guard decides once and nothing
+flickers (see `routing-state.md`).
 
 ```typescript
-// packages/storefront/src/entries/home.ts
+// packages/storefront/src/main.ts
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
-import piniaPersistedstate from 'pinia-plugin-persistedstate'
-
-import HomePage from '../pages/HomePage.vue'
-import { apolloClient } from '../apollo/client'
 import { DefaultApolloClient } from '@vue/apollo-composable'
-import '../styles/main.css'
 
-const app = createApp(HomePage)
+import App from './App.vue'
+import { apolloClient } from './apollo/client'
+import { router } from './router'
+import { useAuthStore } from './stores/authStore'
+import './styles/main.css'
 
-const pinia = createPinia()
-pinia.use(piniaPersistedstate)
-app.use(pinia)
+const app = createApp(App)
+app.use(createPinia())
 app.provide(DefaultApolloClient, apolloClient)
 
-app.mount('#app')
-```
-
-Pages that have meaningful sub-routes (account `/account/*`, auth `/auth/*`) wrap their entry in a Vue Router instance instead. Pages that are flat (home, catalog) skip router entirely.
-
-## Environment variables
-
-Vite exposes only `VITE_*`-prefixed env vars to client code. Use them for endpoint configuration and feature flags. Never put secrets in the client — they ship to every visitor.
-
-```typescript
-// packages/storefront/src/config.ts
-export const config = {
-  apiUrl: import.meta.env.VITE_API_URL ?? '/graphql',
-  stripePublishableKey: import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY ?? '',
-} as const
-
-if (import.meta.env.PROD && !config.stripePublishableKey) {
-  throw new Error('VITE_STRIPE_PUBLISHABLE_KEY is required in production')
-}
+void useAuthStore()
+  .load()
+  .finally(() => {
+    app.use(router)
+    app.mount('#app')
+  })
 ```
 
 ## Build output
 
-Default `dist/` layout — one `.html` per entry, hashed JS/CSS chunks shared across entries via Rollup's automatic chunking. Deploy as static files; the host (Caddy, Nginx, Vercel, Cloudflare Pages) serves them directly.
+`dist/` with `index.html` and hashed JS/CSS chunks. Deploy as static files; the host needs an
+SPA fallback (every unknown path → `index.html`) and the `/graphql` reverse proxy.
+
+## MPA option — only when public pages need SEO
+
+Use several HTML entry points only when public pages must be indexed and SSR is not an option.
+Each `.html` is its own entry with its own small app; page-to-page navigation is a full load.
+
+```typescript
+// vite.config.ts — additions for MPA
+build: {
+  rollupOptions: {
+    input: {
+      main: fileURLToPath(new URL('./index.html', import.meta.url)),
+      catalog: fileURLToPath(new URL('./catalog.html', import.meta.url)),
+      account: fileURLToPath(new URL('./account.html', import.meta.url)),
+    },
+  },
+},
+```
+
+- Each `.html` loads `src/entries/<name>.ts`, which boots its own app.
+- Flat pages need no router. An island with sub-routes (e.g. `/account/*`) gets its own router
+  with `createWebHistory('/account')`, and the host serves `account.html` for `/account/*`.
+- The `/graphql` proxy and the cookie rules above are the same.

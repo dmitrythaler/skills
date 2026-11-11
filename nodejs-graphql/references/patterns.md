@@ -89,28 +89,37 @@ usersConnection: async (
 },
 ```
 
-## Enums
+## Closed value sets (no enums)
+
+**No GraphQL `enum` and no TS `enum`.** A closed set of values is a TS literal union, and the
+SDL field is `String!` with the values in a comment. Reasons: an enum adds a second name for
+each value (`ACTIVE` vs `'active'` in the DB), needs mapping both ways, and a new value breaks
+older clients; a TS `enum` emits runtime code and does not narrow like a union.
 
 ```graphql
-enum UserStatus {
-  ACTIVE
-  INACTIVE
-  BANNED
-}
-
 type User {
   # ...
-  status: UserStatus!
+  status: String! # 'active' | 'inactive' | 'banned' — UserStatus in user.dal.ts
 }
 
 input UsersFilter {
-  status: UserStatus
-}
-
-type Query {
-  users(filter: UsersFilter, limit: Int = 50, offset: Int = 0): [User!]!
+  status: String # 'active' | 'inactive' | 'banned'
 }
 ```
+
+```typescript
+// dal/user.dal.ts — the one source of the values
+export const USER_STATUSES = ['active', 'inactive', 'banned'] as const
+export type UserStatus = (typeof USER_STATUSES)[number]
+
+// services/user.service.ts — input is a plain string: validate it before use
+if (filter.status && !USER_STATUSES.includes(filter.status as UserStatus)) {
+  throw new ValidationError(`status must be one of ${USER_STATUSES.join(', ')}`)
+}
+```
+
+A union shared by several packages (e.g. job types used by the api and the worker) lives in the
+shared types package; the DAL re-exports it.
 
 ## Custom Scalars
 

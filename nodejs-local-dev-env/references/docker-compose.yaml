@@ -1,11 +1,15 @@
 # Lives in <project-root>/tools/docker-compose.yaml
-# Run from repo root: pnpm docker:up (see root package.json scripts).
+# Run from repo root via the dk:* scripts in root package.json (e.g. `pnpm dk:up`).
 #
-# Profiles let you bring up subsets:
-#   docker compose --profile all up          # everything
-#   docker compose --profile api up          # api + its deps (db, redis, storage)
-#   docker compose --profile fe up           # just the frontends (expects api running)
-#   docker compose --profile infra up        # just db + redis + storage
+# Profiles (every service has one, so a command without --profile starts nothing):
+#   --profile all     # everything
+#   --profile api     # api + worker + their deps (db, storage)
+#   --profile infra   # just db + storage
+#   --profile fe      # just the frontends (expects api running)
+#
+# Pin the project name: the compose dir basename is "tools", which every sibling
+# project shares — without `name:` their containers and volumes collide.
+name: myapp
 
 services:
   db:
@@ -21,11 +25,16 @@ services:
     volumes:
       - db_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-myapp}"]
+      # TCP, not the default unix socket: on first boot the image runs a
+      # temporary init server on the socket only, so a socket check reports
+      # healthy before the real server accepts connections (57P03).
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${DB_USER:-myapp} -d ${DB_NAME:-myapp}"]
       interval: 5s
       timeout: 3s
       retries: 5
 
+  # Optional: only when the project really needs Redis (cache, BullMQ). A low-volume
+  # job queue can live in Postgres instead.
   redis:
     image: redis:7-alpine
     restart: unless-stopped
@@ -69,10 +78,15 @@ services:
       NODE_ENV: ${NODE_ENV:-development}
       PORT: ${API_PORT:-4000}
       DEBUG_PORT: ${API_DEBUG_PORT:-9229}
-      DATABASE_URL: postgresql://${DB_USER:-myapp}:${DB_PASSWORD:-development}@db:5432/${DB_NAME:-myapp}
+      # Same DB_* vars as the nodejs-db client reads.
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-myapp}
+      DB_USER: ${DB_USER:-myapp}
+      DB_PASSWORD: ${DB_PASSWORD:-development}
+      DB_MIGRATE: apply # dev: migrate on start (production: verify)
       REDIS_URL: redis://redis:6379
       S3_ENDPOINT: http://storage:9000
-      LOG: api:debug,db:info
     ports:
       - "${API_PORT:-4000}:4000"
       - "${API_DEBUG_PORT:-9229}:9229"
@@ -80,11 +94,38 @@ services:
       # Whole repo mounted so pnpm workspace symlinks resolve across packages.
       - ../:/workspace
       # Keep node_modules container-native (host may be a different arch/libc).
+      # One volume per workspace package this service installs — including
+      # library packages it imports (e.g. packages/dal).
       - api_node_modules:/workspace/packages/api/node_modules
+      - dal_node_modules:/workspace/packages/dal/node_modules
       - root_node_modules:/workspace/node_modules
     depends_on:
       db: { condition: service_healthy }
       redis: { condition: service_healthy }
+      storage: { condition: service_healthy }
+
+  # Background job consumer — same image and mounts as the api.
+  worker:
+    image: node:24-bookworm-slim
+    restart: unless-stopped
+    profiles: [all, api]
+    working_dir: /workspace/packages/worker
+    command: sh -c "corepack enable && pnpm install --frozen-lockfile && pnpm dev"
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-myapp}
+      DB_USER: ${DB_USER:-myapp}
+      DB_PASSWORD: ${DB_PASSWORD:-development}
+      S3_ENDPOINT: http://storage:9000
+    volumes:
+      - ../:/workspace
+      - worker_node_modules:/workspace/packages/worker/node_modules
+      - dal_node_modules:/workspace/packages/dal/node_modules
+      - root_node_modules:/workspace/node_modules
+    depends_on:
+      db: { condition: service_healthy }
       storage: { condition: service_healthy }
 
   storefront:
@@ -95,7 +136,9 @@ services:
     command: sh -c "corepack enable && pnpm install --frozen-lockfile && pnpm dev --host"
     environment:
       NODE_ENV: ${NODE_ENV:-development}
-      VITE_API_URL: http://localhost:${API_PORT:-4000}
+      # Vite proxies /graphql here (inside the compose network). Not VITE_*:
+      # only the dev server reads it, nothing ships to the browser.
+      API_URL: http://api:4000
     ports:
       - "${STOREFRONT_PORT:-3000}:5173"
     volumes:
@@ -113,7 +156,7 @@ services:
     command: sh -c "corepack enable && pnpm install --frozen-lockfile && pnpm dev --host"
     environment:
       NODE_ENV: ${NODE_ENV:-development}
-      VITE_API_URL: http://localhost:${API_PORT:-4000}
+      API_URL: http://api:4000
     ports:
       - "${ADMIN_PORT:-3001}:5173"
     volumes:
@@ -129,5 +172,7 @@ volumes:
   storage_data:
   root_node_modules:
   api_node_modules:
+  worker_node_modules:
+  dal_node_modules:
   storefront_node_modules:
   admin_node_modules:

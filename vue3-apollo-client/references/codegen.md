@@ -16,45 +16,49 @@ The `client-preset` is the modern path — generates **typed document nodes** th
 // packages/storefront/codegen.ts
 import type { CodegenConfig } from '@graphql-codegen/cli'
 
+// Reads the schema from the running API. Run `pnpm codegen` after a schema
+// change or a .graphql edit; the output is committed, so `dev` and `build` do
+// not need the API.
 const config: CodegenConfig = {
-  // Schema source — point at the running dev API. For CI, can point at a
-  // committed schema.graphql instead to avoid needing a live API.
-  schema: 'http://localhost:4000/graphql',
+  schema: process.env.CODEGEN_SCHEMA_URL ?? 'http://localhost:4000/graphql',
   documents: ['src/graphql/**/*.graphql'],
   generates: {
     './src/graphql-generated/': {
       preset: 'client',
-      config: {
-        // useTypeImports: emits `import type` instead of `import` for type-only
-        // imports. Helps with strict ESM and dead-code elimination.
-        useTypeImports: true,
-      },
+      // Fragments are for reusing selections, not for data masking: with
+      // masking on, fields of a spread fragment need useFragment() to read.
+      presetConfig: { fragmentMasking: false },
+      config: { useTypeImports: true },
     },
   },
-  // Don't generate __typename fields automatically — they show up in our
-  // result types and Apollo adds them at runtime anyway via the cache.
-  config: { skipTypename: false },
-  ignoreNoDocuments: true, // tolerable during initial scaffolding
+  // The formatter runs on the output, so a regeneration keeps fmt:check green.
+  hooks: { afterAllFileWrite: ['oxfmt'] },
 }
 
 export default config
 ```
 
-## Scripts
+Output: `src/graphql-generated/{gql.ts,graphql.ts,index.ts}`. Import the typed documents and
+result types from `@/graphql-generated/graphql`.
+
+## Scripts and workflow
 
 ```json
 // packages/storefront/package.json
 {
   "scripts": {
     "codegen": "graphql-codegen --config codegen.ts",
-    "codegen:watch": "graphql-codegen --config codegen.ts --watch",
-    "dev": "pnpm codegen && vite",
-    "build": "pnpm codegen && vue-tsc --noEmit && vite build"
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build"
   }
 }
 ```
 
-`codegen` runs before `dev` and `build` so the generated files always exist. `codegen:watch` is useful when editing `.graphql` files alongside running components — types update live.
+- **The output is committed.** `dev`, `build` and CI do not need a running API, and a schema
+  change shows up as a reviewable diff of the generated types.
+- **Run `pnpm codegen`** (with the API up, e.g. `pnpm dk:up`) after an SDL change on the API or an
+  edit of a `.graphql` file, and commit the result with the change.
+- `vue-tsc` then turns every schema drift into a compile error in the code that uses the field.
 
 ## Writing query/mutation documents
 
@@ -164,10 +168,8 @@ export function useProducts(args: UseProductsArgs = {}) {
 
 ## When to regenerate
 
-- Schema changed on the API → regen the frontend codegen.
-- Frontend `.graphql` file edited → regen.
-
-Easiest: keep `pnpm codegen:watch` running in a terminal during dev. CI runs `pnpm codegen` as part of `build` and fails the build if the generated files are out of sync with the committed copy.
+- The API schema changed → `pnpm codegen`, commit the output.
+- A frontend `.graphql` file changed → `pnpm codegen`, commit the output.
 
 ## Why not skip codegen?
 

@@ -4,14 +4,14 @@
 
 ```
 src/
-├── entries/         # MPA only — one .ts per .html entry point
 ├── pages/           # Top-level page components (PascalCase.vue)
 ├── components/      # Reusable building blocks (PascalCase.vue)
 ├── composables/     # useX.ts functions
 ├── stores/          # Pinia stores (xStore.ts)
-├── router/          # Vue Router setup (one or more depending on MPA/SPA)
+├── router/          # Vue Router setup — one router, route groups via meta
 ├── apollo/          # Apollo Client setup, see vue3-apollo-client
 ├── graphql/         # .graphql query/mutation documents (codegen reads these)
+├── graphql-generated/ # codegen output — committed, never edited by hand
 ├── types/           # Shared TS types — domain types, NOT generated GraphQL types
 └── styles/          # Tailwind + global CSS only
 ```
@@ -24,7 +24,6 @@ src/
 | Page        | `pages/HomePage.vue`        | `HomePage`                               |
 | Composable  | `composables/useProduct.ts` | `useProduct`                             |
 | Store       | `stores/cartStore.ts`       | `useCartStore`                           |
-| Entry       | `entries/home.ts`           | n/a                                      |
 | GraphQL doc | `graphql/products.graphql`  | `ProductsQuery`, `CreateProductMutation` |
 | Type        | `types/product.ts`          | `Product`, `ProductFilter`               |
 
@@ -85,22 +84,23 @@ Each Vue package extends `tsconfig.base.json` at the repo root and adds Vue-spec
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "target": "ES2022",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "jsx": "preserve",
-    "module": "ESNext",
-    "moduleResolution": "Bundler",
-    "allowImportingTsExtensions": true,
+    "types": ["vite/client"],
     "noEmit": true,
+    // the base config emits declarations for Node packages; an app emits nothing
+    "declaration": false,
+    "declarationMap": false,
     "paths": {
       "@/*": ["./src/*"]
-    },
-    "types": ["vite/client"]
+    }
   },
-  "include": ["src/**/*.ts", "src/**/*.vue", "src/**/*.d.ts"],
-  "exclude": ["dist", "node_modules"]
+  "include": ["src", "vite.config.ts", "codegen.ts", "env.d.ts"]
 }
 ```
+
+The base config already sets `strict`, `module: ESNext` and `moduleResolution: bundler`.
+`vue-tsc --noEmit` is the type check (`typecheck` and the first step of `build`).
 
 ## When to extract a component
 

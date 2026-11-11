@@ -32,9 +32,13 @@ Then in the page:
 ```vue
 <!-- pages/ProductPage.vue -->
 <script setup lang="ts">
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
+
 import { useProduct } from '@/composables/useProduct'
 
-const slug = window.location.pathname.split('/').pop() ?? ''
+const route = useRoute()
+const slug = computed(() => String(route.params.slug ?? ''))
 const { product, loading, error } = useProduct(slug)
 </script>
 
@@ -75,11 +79,15 @@ export function useLogin() {
 Then in the page:
 
 ```vue
-<!-- pages/auth/LoginPage.vue -->
+<!-- pages/LoginPage.vue -->
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+
 import { useLogin } from '@/composables/useLogin'
 
+const route = useRoute()
+const router = useRouter()
 const email = ref('')
 const password = ref('')
 const { login, loading, error } = useLogin()
@@ -87,8 +95,8 @@ const { login, loading, error } = useLogin()
 async function onSubmit() {
   const result = await login({ email: email.value, password: password.value })
   if (result?.data?.login) {
-    const next = new URLSearchParams(window.location.search).get('next') ?? '/account'
-    window.location.assign(next)
+    const next = typeof route.query.next === 'string' ? route.query.next : '/'
+    await router.push(next)
   }
 }
 </script>
@@ -164,7 +172,7 @@ import { apolloClient } from '@/apollo/client'
 
 async function onLogout() {
   await logoutMutation.mutate()
-  // Wipe everything — different user might be next.
+  // Wipe everything — different user might be next. See auth-state.md → useLogout.
   await apolloClient.clearStore()
 }
 ```
