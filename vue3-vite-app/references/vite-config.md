@@ -35,10 +35,13 @@ The client calls the relative `/graphql`. In dev the Vite server proxies it to t
 production the host that serves the static build (Caddy, Nginx, CDN rule) reverse-proxies
 `/graphql` to the API.
 
-- The browser sees one origin, so the httpOnly session cookie can be `SameSite=Strict` and no
-  CORS setup is needed.
-- **`API_URL`, not `VITE_API_URL`.** It is read by the Vite dev server (Node), not by the client.
-  A `VITE_*` var is inlined into the bundle that every visitor downloads.
+- The browser sees one origin: no CORS preflight, no API URL in the bundle, and one build works
+  in every environment (a `VITE_*` URL is fixed at build time).
+- **The API still checks `Origin`.** Browsers send `Origin` on every POST, same-origin too, and
+  the proxies forward it. Keep the API's origin allowlist (`ALLOWED_ORIGINS`) and list the app
+  origins in production — it is a cheap server-side CSRF guard next to `SameSite=Strict`.
+- **`API_URL`, not `VITE_API_URL`.** Only the Vite dev server (Node) reads it; a `VITE_*` name
+  suggests client code uses it.
 - In compose the target is the service name: `API_URL: http://api:4000`.
 
 ## Environment variables

@@ -71,7 +71,7 @@ Page (e.g. CatalogPage.vue)
 
 ## Best Practices
 
-1. **httpOnly cookie, never localStorage.** The session cookie is set by the API on login. The browser sends it automatically; the client calls the same-origin `/graphql`, so the cookie can be `SameSite=Strict` and no CORS is needed. JS never reads or writes the auth token. Apollo doesn't know auth exists.
+1. **httpOnly cookie, never localStorage.** The session cookie is set by the API on login. The browser sends it automatically; the client calls the same-origin `/graphql`, so there is no CORS preflight; the API still checks `Origin` against its allowlist. JS never reads or writes the auth token. Apollo doesn't know auth exists.
 2. **One composable per query, one per mutation.** Don't inline `useQuery` calls in components. Composables localize the document import, variable shape, error handling, and cache policy in one place.
 3. **GraphQL Code Generator, output committed.** Run `pnpm codegen` after a schema or `.graphql` change and commit the output; `dev` and `build` do not run it. Don't hand-write TypeScript types for query results.
 4. **Cache policy is per-query, not per-app.** A listing wants `cache-and-network` (show stale fast, refresh in background). Status that changes under the user (a running job) wants `network-only` or polling. Decide explicitly.

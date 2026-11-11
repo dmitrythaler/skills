@@ -38,13 +38,15 @@ export const apolloClient = new ApolloClient({
 The API is on the **same origin** as the app: the Vite dev server proxies `/graphql` to the API
 (`API_URL`, see `vue3-vite-app` → `vite-config.md`), and the production host does the same.
 
-- The session cookie can be `SameSite=Strict`, and the browser sends it with no CORS setup.
-- There is no API URL in the client bundle and no `VITE_API_URL`.
+- No CORS preflight, no API URL in the client bundle, no `VITE_API_URL`.
+- The API still checks the `Origin` header (browsers send it on every POST, the proxy forwards
+  it): production `ALLOWED_ORIGINS` must list the app origins.
 
 Only if the API must be on another origin: set `uri` to it, keep `credentials: 'include'`, and
 the API must answer with `Access-Control-Allow-Origin: <exact origin>` (not `*`) and
-`Access-Control-Allow-Credentials: true`. `SameSite=Strict` then breaks for cross-site origins.
-Prefer the proxy.
+`Access-Control-Allow-Credentials: true`. Every POST then costs a preflight. `SameSite=Strict`
+still works across subdomains of one site (`app.` → `api.example.com`), not across different
+sites. Prefer the proxy.
 
 ## Providing the client to the app
 

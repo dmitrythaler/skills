@@ -64,8 +64,9 @@ A staff/admin panel is a **separate** SPA package with the same shape and a role
 1. **One SPA, route groups, no SSR.** Public and signed-in pages live in one router; signup/login
    moves the user between groups without a page load. Choose MPA only for an SEO need.
 2. **One origin for the API.** The client calls relative `/graphql`; the Vite dev server (and the
-   production host) proxies it to the API. Cookies stay `SameSite=Strict`, no CORS. The proxy
-   target is `API_URL` (dev-server only), never a `VITE_*` var.
+   production host) proxies it to the API: no CORS preflight, no API URL in the bundle. The API
+   keeps its `Origin` allowlist (the app origins in production). The proxy target is `API_URL`
+   (dev-server only), never a `VITE_*` var.
 3. **Load the user before mounting.** `main.ts` awaits `useAuthStore().load()`, then installs the
    router and mounts. The guard decides once; no `loaded` flag, no flicker.
 4. **Pinia for cross-component state, composables for queries.** Stores hold long-lived state
